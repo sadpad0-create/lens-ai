@@ -1,0 +1,47 @@
+import {useEffect,useState} from 'react'
+import {createRoot} from 'react-dom/client'
+import {House,ScanEye,ScanText,Hand,Image,FlaskConical,History as Hist,Settings as Cog} from 'lucide-react'
+import {App,db} from './lib'
+import Live from './camera'
+import {Home,Scanner,Analyzer,Lab,History,Settings,Notice} from './pages'
+import './styles.css'
+
+const DEF={theme:'dark',lang:'es',quality:'fast',anim:true,thumbs:false}
+const read=()=>{try{return {...DEF,...JSON.parse(localStorage.getItem('lens-cfg'))}}catch{return DEF}}
+
+function Root(){
+  const [cfg,setCfg]=useState(read),[page,setPage]=useState(location.hash.slice(1)||'home'),[history,setHistory]=useState([]),[msg,setMsg]=useState(''),[online,setOnline]=useState(navigator.onLine)
+  const t=(es,en)=>cfg.lang==='en'?en:es
+  const toast=setMsg
+  const refresh=()=>db.all().then(setHistory).catch(()=>toast(t('No se pudo abrir el almacenamiento.','Storage unavailable.')))
+  const save=async(type,text,image)=>{try{await db.put({id:Date.now(),type,text,image});await refresh();toast(t('Guardado en historial','Saved to history'))}catch{toast(t('No se pudo guardar.','Could not save.'))}}
+  const tools=[['vision','Vision AI',ScanEye,t('Detecta objetos en vivo','Live object detection')],['scanner','Image Scanner',ScanText,t('Extrae texto de fotos','Extract text from photos')],['gestures','Gesture AI',Hand,t('Reconoce manos y gestos','Hands and gestures')],['analyzer','Image Analyzer',Image,t('Clasifica imágenes','Classify images')],['lab','AI Lab',FlaskConical,t('Modelos y su estado','Models and status')]]
+  const nav=[['home',t('Inicio','Home'),House],...tools,['history',t('Historial','History'),Hist],['settings',t('Ajustes','Settings'),Cog]]
+
+  useEffect(()=>{try{localStorage.setItem('lens-cfg',JSON.stringify(cfg))}catch{}const d=document.documentElement;d.dataset.theme=cfg.theme;d.dataset.anim=cfg.anim;d.lang=cfg.lang},[cfg])
+  useEffect(()=>{if(!msg)return;const x=setTimeout(()=>setMsg(''),3000);return()=>clearTimeout(x)},[msg])
+  useEffect(()=>{
+    refresh()
+    const net=()=>setOnline(navigator.onLine)
+    addEventListener('online',net);addEventListener('offline',net)
+    if(import.meta.env.PROD)navigator.serviceWorker?.register('./sw.js').catch(()=>toast(t('No se pudo activar el modo sin conexión.','Offline mode unavailable.')))
+    const hash=()=>{setPage(location.hash.slice(1)||'home');scrollTo(0,0)}
+    const key=e=>{
+      if(e.ctrlKey||e.metaKey||e.altKey||/INPUT|TEXTAREA|SELECT|BUTTON/.test(e.target.tagName))return
+      const ids=['home','vision','scanner','gestures','analyzer','lab','history','settings']
+      if(ids[e.key-1])location.hash=ids[e.key-1]
+      if(e.code==='Space'){e.preventDefault();dispatchEvent(new Event('lens-pause'))}
+      if(e.key==='Escape')dispatchEvent(new Event('lens-stop'))
+    }
+    addEventListener('hashchange',hash);addEventListener('keydown',key)
+    return()=>{removeEventListener('online',net);removeEventListener('offline',net);removeEventListener('hashchange',hash);removeEventListener('keydown',key)}
+  },[])
+  const view={home:<Home tools={tools} history={history}/>,vision:<Live key="o" kind="objects"/>,gestures:<Live key="g" kind="gestures"/>,scanner:<Scanner/>,analyzer:<Analyzer/>,lab:<Lab/>,history:<History history={history} refresh={refresh}/>,settings:<Settings setCfg={setCfg} refresh={refresh} history={history}/>}
+  const id=view[page]?page:'home'
+  return <App.Provider value={{t,cfg,toast,save,online}}>
+    <nav>{nav.map(([k,n,I])=><a key={k} href={'#'+k} aria-current={k===id?'page':undefined}><I/><span>{n}</span></a>)}</nav>
+    <main key={id}>{id!=='home'&&<h1>{nav.find(n=>n[0]===id)[1]}</h1>}{!online&&<p className="error" role="status">{t('Sin conexión','Offline')}</p>}{{vision:'objects',gestures:'gestures',analyzer:'classifier:'+cfg.quality}[id]&&<Notice id={{vision:'objects',gestures:'gestures',analyzer:'classifier:'+cfg.quality}[id]}/>}{view[id]}</main>
+    {msg&&<div className="toast" role="status">{msg}</div>}
+  </App.Provider>
+}
+createRoot(document.getElementById('root')).render(<Root/>)
