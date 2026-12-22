@@ -148,4 +148,3 @@ export function Settings({setCfg,refresh,history}){
     <h2>{t('Privacidad','Privacy')}</h2><p className="muted">{t('Tus fotos y vídeos no se suben a ningún servidor. La primera vez se descargan modelos y librerías desde jsDelivr, Google Storage y Hugging Face. Las miniaturas solo se guardan si activas la opción. El texto de los resultados se guarda en este navegador.','Your photos and videos are not uploaded. Models and libraries are downloaded from jsDelivr, Google Storage and Hugging Face on first use. Thumbnails are stored only if enabled. Result text is stored in this browser.')}</p>
     <p className="muted">{t('Atajos: 1–8 secciones, espacio pausa, Esc detiene la cámara.','Shortcuts: 1–8 sections, space pauses, Esc stops camera.')}</p></>
 }
-```
