@@ -96,4 +96,3 @@ export default function Live({kind}){
   </>
 }
 export const Bars=({items,empty})=>items.length?<ul className="bars">{items.map((r,i)=><li key={i}><span>{r.name}{r.hand&&` (${r.hand})`}</span><b>{Math.round(r.score*100)}%</b><meter max="1" value={r.score}/></li>)}</ul>:<p className="muted">{empty}</p>
-```
