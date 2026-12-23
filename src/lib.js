@@ -36,19 +36,16 @@ export function thumb(src){
 
 const WASM='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm'
 const M='https://storage.googleapis.com/mediapipe-models/'
-
 export const MP={
   objects:M+'object_detector/efficientdet_lite0/float16/1/efficientdet_lite0.tflite',
   gestures:M+'gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task'
 }
-
 export const clsId=q=>q==='high'
   ?'Xenova/vit-base-patch16-224'
   :'Xenova/mobilevit-small'
 
 export const status={}
 const subs=new Set()
-
 export const setStatus=(k,p)=>{
   status[k]={mem:0,...status[k],...p}
   subs.forEach(f=>f({...status}))
@@ -60,17 +57,14 @@ const mem=(k,d)=>setStatus(k,{
 export const onStatus=f=>(subs.add(f),()=>subs.delete(f))
 
 const LANGS=['spa','eng','por','fra']
-
-const keys=async n=>
-  window.caches&&await caches.has(n)
-    ?(await(await caches.open(n)).keys()).map(r=>r.url)
-    :[]
+const keys=async n=>window.caches&&await caches.has(n)
+  ?(await(await caches.open(n)).keys()).map(r=>r.url)
+  :[]
 
 function idb(mode,fn){
   return new Promise(async ok=>{
     if(!(await indexedDB.databases?.())?.some(d=>d.name==='keyval-store'))
       return ok(null)
-
     const r=indexedDB.open('keyval-store')
     r.onerror=()=>ok(null)
     r.onsuccess=()=>{
@@ -96,22 +90,18 @@ export async function inventory(){
     keys('lens-cdn'),
     idb('readonly',s=>s.getAllKeys())
   ])
-
   const hf=[...a,...b]
   const has=x=>cdn.some(u=>u.includes(x))
   const disk={
     objects:mp.includes(MP.objects),
     gestures:mp.includes(MP.gestures)
   }
-
   for(const q of ['fast','high'])
     disk['classifier:'+q]=hf.some(u=>
       u.includes(clsId(q)+'/')&&u.includes('.onnx')
     )
-
   for(const l of LANGS)
     disk['ocr:'+l]=!!tess?.includes(`./${l}.traineddata`)
-
   const offline={}
   for(const k in disk)
     offline[k]=disk[k]&&(
@@ -121,28 +111,23 @@ export async function inventory(){
           ?has('ort-wasm')
           :has('vision_wasm')
     )
-
   return {disk,offline}
 }
 
 export async function wipeData(){
   await db.clear()
-
   for(const n of await window.caches?.keys()||[])
     if(n==='lens-models'||n==='lens-hf')
       await caches.delete(n)
-
   if(await window.caches?.has('transformers-cache')){
     const c=await caches.open('transformers-cache')
     for(const r of await c.keys())
       if(['fast','high'].some(q=>r.url.includes(clsId(q)+'/')))
         await c.delete(r)
   }
-
   await idb('readwrite',s=>{
     LANGS.forEach(l=>s.delete(`./${l}.traineddata`))
   })
-
   for(const k in status)
     setStatus(k,{ok:false,error:false})
 }
@@ -150,29 +135,22 @@ export async function wipeData(){
 async function modelBytes(url){
   const c=window.caches&&await caches.open('lens-models')
   let r=c&&await c.match(url)
-
   if(!r){
-    setStatus(url===MP.objects?'objects':'gestures',{
-      phase:'downloading'
-    })
+    setStatus(url===MP.objects?'objects':'gestures',{phase:'downloading'})
     r=await fetch(url)
     if(!r.ok)throw new Error('HTTP '+r.status)
     if(c)await c.put(url,r.clone()).catch(()=>{})
   }
-
   return new Uint8Array(await r.arrayBuffer())
 }
 
 export async function loadTask(kind,runningMode='VIDEO'){
   setStatus(kind,{phase:'loading',error:false})
-
   try{
     const v=await import('@mediapipe/tasks-vision')
     const buf=await modelBytes(MP[kind])
     setStatus(kind,{phase:'loading'})
-
     const files=await v.FilesetResolver.forVisionTasks(WASM)
-
     const make=delegate=>{
       const o={
         baseOptions:{
@@ -181,7 +159,6 @@ export async function loadTask(kind,runningMode='VIDEO'){
         },
         runningMode
       }
-
       return kind==='objects'
         ?v.ObjectDetector.createFromOptions(files,{
           ...o,
@@ -193,12 +170,9 @@ export async function loadTask(kind,runningMode='VIDEO'){
           numHands:2
         })
     }
-
     const task=await make('GPU').catch(()=>make('CPU'))
     mem(kind,1)
-
     let closed=false
-
     return {
       task,
       HAND:v.GestureRecognizer.HAND_CONNECTIONS,
@@ -217,14 +191,12 @@ export async function loadTask(kind,runningMode='VIDEO'){
 
 export async function loadClassifier(quality,onProgress){
   const id='classifier:'+quality
-
   try{
     const {disk}=await inventory()
     setStatus(id,{
       phase:disk[id]?'loading':'downloading',
       error:false
     })
-
     const {pipeline,env}=await import('@huggingface/transformers')
     env.allowRemoteModels=true
     env.useBrowserCache=true
@@ -244,9 +216,7 @@ export async function loadClassifier(quality,onProgress){
         }
       }
     )
-
     mem(id,1)
-
     return {
       run:async url=>{
         try{
@@ -271,23 +241,19 @@ export async function loadClassifier(quality,onProgress){
 
 export async function loadOcr(lang,onPct){
   const id='ocr:'+lang
-
   try{
     const {disk}=await inventory()
     setStatus(id,{
       phase:disk[id]?'loading':'downloading',
       error:false
     })
-
     const {createWorker}=await import('tesseract.js')
     const w=await createWorker(lang,1,{
       logger:m=>m.status==='recognizing text'&&
         onPct?.(Math.round(m.progress*100))
     })
-
     mem(id,1)
     let closed=false
-
     return {
       read:async src=>{
         const {data}=await w.recognize(src)
@@ -311,7 +277,6 @@ export async function verify(id){
   const c=document.createElement('canvas')
   c.width=480
   c.height=200
-
   const g=c.getContext('2d')
   g.fillStyle='#fff'
   g.fillRect(0,0,480,200)
@@ -327,7 +292,6 @@ export async function verify(id){
         ?loadOcr(v)
         :loadTask(kind)
   )
-
   try{
     if(kind==='classifier')
       await m.run(c.toDataURL())
@@ -335,12 +299,10 @@ export async function verify(id){
       if(!/HOLA|123/i.test(await m.read(c)))
         throw new Error('ocr')
     }else{
-      m.task[kind==='objects'
-        ?'detectForVideo'
-        :'recognizeForVideo'
+      m.task[
+        kind==='objects'?'detectForVideo':'recognizeForVideo'
       ](c,performance.now())
     }
-
     setStatus(id,{ok:true,error:false})
   }catch(e){
     setStatus(id,{error:true})
