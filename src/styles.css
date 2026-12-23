@@ -798,3 +798,49 @@ nav>*{
   flex:0 0 auto!important;
   flex-shrink:0!important;
 }
+
+/* LENS AI - navegación horizontal */
+nav{
+  position:fixed!important;
+  left:10px!important;
+  right:10px!important;
+  bottom:12px!important;
+  width:auto!important;
+  height:76px!important;
+  max-height:76px!important;
+  display:flex!important;
+  flex-direction:row!important;
+  flex-wrap:nowrap!important;
+  justify-content:flex-start!important;
+  align-items:center!important;
+  overflow-x:auto!important;
+  overflow-y:hidden!important;
+  white-space:nowrap!important;
+  gap:10px!important;
+  padding:10px 14px!important;
+  box-sizing:border-box!important;
+  scrollbar-width:none!important;
+  -webkit-overflow-scrolling:touch!important;
+}
+
+nav::-webkit-scrollbar{
+  display:none!important;
+}
+
+nav>a{
+  position:relative!important;
+  flex:0 0 76px!important;
+  min-width:76px!important;
+  width:76px!important;
+  height:56px!important;
+  display:flex!important;
+  flex-direction:column!important;
+  align-items:center!important;
+  justify-content:center!important;
+  gap:5px!important;
+  white-space:nowrap!important;
+}
+
+nav:after{
+  pointer-events:none!important;
+}
