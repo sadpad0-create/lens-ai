@@ -1,4 +1,3 @@
-
 :root{
   --bg:#050914;
   --fg:#edf5ff;
@@ -498,7 +497,7 @@ input{accent-color:var(--blue)}
 
     border:1px solid #75dfff80!important;
     border-radius:28px!important;
-    background:linear-gradient(180deg,#102d55ed,#071a38f5)!important;
+    background:linear-gradient(180deg,rgba(35,85,145,.42),rgba(7,26,56,.48))!important;
     backdrop-filter:blur(55px) saturate(240%)!important;
     -webkit-backdrop-filter:blur(55px) saturate(240%)!important;
     box-shadow:inset 0 1px 2px #ffffff45,0 0 22px #168bff35,0 12px 40px #0006!important;
@@ -575,17 +574,17 @@ input{accent-color:var(--blue)}
 @supports not (backdrop-filter:blur(1px)){
   nav,.card,.item,button,.btn,.drop{background:var(--glass-strong)}
 }
-/* BARRA INFERIOR - LIQUID GLASS OPACO */
+
+/* BARRA INFERIOR - LIQUID GLASS */
+
 .bottom-nav,
 .bottom-bar,
-.navbar-bottom,
-nav {
-  background: rgba(15, 30, 65, 0.65) !important;
-  backdrop-filter: blur(20px) saturate(180%) !important;
-  -webkit-backdrop-filter: blur(20px) saturate(180%) !important;
-  border: 1px solid rgba(255, 255, 255, 0.25) !important;
-  border-radius: 28px !important;
-  box-shadow: 
-    0 8px 32px rgba(0, 0, 0, 0.35),
-    inset 0 1px 0 rgba(255, 255, 255, 0.35) !important;
+.navbar-bottom{
+  background:rgba(15,30,65,.42)!important;
+  backdrop-filter:blur(55px) saturate(240%)!important;
+  -webkit-backdrop-filter:blur(55px) saturate(240%)!important;
+  border:1px solid rgba(255,255,255,.25)!important;
+  box-shadow:
+    0 8px 32px rgba(0,0,0,.25),
+    inset 0 1px 0 rgba(255,255,255,.35)!important;
 }
