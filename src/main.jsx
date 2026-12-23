@@ -1,5 +1,5 @@
 
-import {useEffect,useState} from 'react'
+import {useEffect,useRef,useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import {House,ScanEye,ScanText,Hand,Image,FlaskConical,History as Hist,Settings as Cog} from 'lucide-react'
 import {App,db} from './lib'
@@ -11,12 +11,25 @@ const DEF={theme:'dark',lang:'es',quality:'fast',anim:true,thumbs:false}
 const read=()=>{try{return {...DEF,...JSON.parse(localStorage.getItem('lens-cfg'))}}catch{return DEF}}
 
 function Root(){
-  const [cfg,setCfg]=useState(read),[page,setPage]=useState(location.hash.slice(1)||'home'),[history,setHistory]=useState([]),[msg,setMsg]=useState(''),[online,setOnline]=useState(navigator.onLine)
+  const [cfg,setCfg]=useState(read)
+  const [page,setPage]=useState(location.hash.slice(1)||'home')
+  const [history,setHistory]=useState([])
+  const [msg,setMsg]=useState('')
+  const [online,setOnline]=useState(navigator.onLine)
+  const selected=useRef('home')
 
   const t=(es,en)=>cfg.lang==='en'?en:es
   const toast=setMsg
   const refresh=()=>db.all().then(setHistory).catch(()=>toast(t('No se pudo abrir el almacenamiento.','Storage unavailable.')))
-  const save=async(type,text,image)=>{try{await db.put({id:Date.now(),type,text,image});await refresh();toast(t('Guardado en historial','Saved to history'))}catch{toast(t('No se pudo guardar.','Could not save.'))}}
+  const save=async(type,text,image)=>{
+    try{
+      await db.put({id:Date.now(),type,text,image})
+      await refresh()
+      toast(t('Guardado en historial','Saved to history'))
+    }catch{
+      toast(t('No se pudo guardar.','Could not save.'))
+    }
+  }
 
   const tools=[
     ['vision','Vision AI',ScanEye,t('Detecta objetos en vivo','Live object detection')],
@@ -32,6 +45,8 @@ function Root(){
     ['history',t('Historial','History'),Hist],
     ['settings',t('Ajustes','Settings'),Cog]
   ]
+
+  const navIds=nav.map(x=>x[0])
 
   useEffect(()=>{
     try{localStorage.setItem('lens-cfg',JSON.stringify(cfg))}catch{}
@@ -58,8 +73,41 @@ function Root(){
       navigator.serviceWorker?.register('./sw.js').catch(()=>toast(t('No se pudo activar el modo sin conexión.','Offline mode unavailable.')))
 
     const hash=()=>{
-      setPage(location.hash.slice(1)||'home')
+      const id=location.hash.slice(1)||'home'
+      setPage(id)
+      selected.current=id
       scrollTo(0,0)
+    }
+
+    const gesture=e=>{
+      const action=e.detail
+      const ids=['home','vision','scanner','gestures','analyzer','lab','history','settings']
+
+      let index=ids.indexOf(selected.current)
+      if(index<0)index=0
+
+      if(action==='next'){
+        index=(index+1)%ids.length
+        selected.current=ids[index]
+        const name=nav.find(x=>x[0]===ids[index])?.[1]||ids[index]
+        toast(t('Seleccionado: ','Selected: ')+name)
+      }
+
+      if(action==='previous'){
+        index=(index-1+ids.length)%ids.length
+        selected.current=ids[index]
+        const name=nav.find(x=>x[0]===ids[index])?.[1]||ids[index]
+        toast(t('Seleccionado: ','Selected: ')+name)
+      }
+
+      if(action==='open'||action==='confirm'){
+        location.hash=selected.current
+      }
+
+      if(action==='home'){
+        selected.current='home'
+        location.hash='home'
+      }
     }
 
     const key=e=>{
@@ -77,12 +125,14 @@ function Root(){
 
     addEventListener('hashchange',hash)
     addEventListener('keydown',key)
+    addEventListener('lens-gesture-action',gesture)
 
     return()=>{
       removeEventListener('online',net)
       removeEventListener('offline',net)
       removeEventListener('hashchange',hash)
       removeEventListener('keydown',key)
+      removeEventListener('lens-gesture-action',gesture)
     }
   },[])
 
