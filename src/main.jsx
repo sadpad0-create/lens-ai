@@ -16,7 +16,9 @@ function Root(){
   const [history,setHistory]=useState([])
   const [msg,setMsg]=useState('')
   const [online,setOnline]=useState(navigator.onLine)
+
   const selected=useRef(location.hash.slice(1)||'home')
+  const cursor=useRef(null)
 
   const t=(es,en)=>cfg.lang==='en'?en:es
   const toast=setMsg
@@ -47,6 +49,84 @@ function Root(){
     ['settings',t('Ajustes','Settings'),Cog]
   ]
 
+  const clearCursor=()=>{
+    if(cursor.current){
+      cursor.current.classList.remove('gesture-cursor')
+      cursor.current=null
+    }
+  }
+
+  const getTargets=()=>{
+    return Array.from(document.querySelectorAll(
+      'main a[href],main button,main input:not([type="hidden"]),main select,main textarea,main summary,main [tabindex]:not([tabindex="-1"])'
+    )).filter(el=>{
+      const style=getComputedStyle(el)
+      return !el.disabled&&
+        el.getClientRects().length>0&&
+        style.visibility!=='hidden'&&
+        style.display!=='none'&&
+        !el.closest('[aria-hidden="true"]')
+    })
+  }
+
+  const moveCursor=direction=>{
+    const targets=getTargets()
+
+    if(!targets.length){
+      clearCursor()
+      return
+    }
+
+    let index=targets.indexOf(cursor.current)
+
+    if(index<0){
+      index=direction>0?-1:0
+    }
+
+    index=(index+direction+targets.length)%targets.length
+
+    clearCursor()
+
+    const target=targets[index]
+    cursor.current=target
+    target.classList.add('gesture-cursor')
+
+    target.scrollIntoView({block:'nearest',behavior:'smooth'})
+
+    const name=target.getAttribute('aria-label')||
+      target.innerText?.trim().replace(/\s+/g,' ').slice(0,45)||
+      target.tagName.toLowerCase()
+
+    toast(t('Control: ','Control: ')+name)
+  }
+
+  const selectCursor=()=>{
+    const targets=getTargets()
+    const target=targets.includes(cursor.current)?cursor.current:null
+
+    if(!target){
+      toast(t('No hay ningún control seleccionado.','No control selected.'))
+      return
+    }
+
+    target.focus({preventScroll:true})
+
+    toast(t('Seleccionado: ','Selected: ')+
+      (target.getAttribute('aria-label')||target.innerText?.trim().slice(0,40)||target.tagName))
+  }
+
+  const confirmCursor=()=>{
+    const targets=getTargets()
+    const target=targets.includes(cursor.current)?cursor.current:null
+
+    if(!target){
+      toast(t('Primero selecciona un control.','Select a control first.'))
+      return
+    }
+
+    target.click()
+  }
+
   useEffect(()=>{
     try{localStorage.setItem('lens-cfg',JSON.stringify(cfg))}catch{}
     const d=document.documentElement
@@ -75,35 +155,31 @@ function Root(){
       const id=location.hash.slice(1)||'home'
       setPage(id)
       selected.current=id
+      clearCursor()
       scrollTo(0,0)
     }
 
     const gesture=e=>{
       const action=e.detail
-      const ids=['home','vision','scanner','gestures','analyzer','lab','history','settings']
-
-      let index=ids.indexOf(selected.current)
-      if(index<0)index=0
 
       if(action==='next'){
-        index=(index+1)%ids.length
-        selected.current=ids[index]
-        const name=nav.find(x=>x[0]===ids[index])?.[1]||ids[index]
-        toast(t('Seleccionado: ','Selected: ')+name)
+        moveCursor(1)
       }
 
       if(action==='previous'){
-        index=(index-1+ids.length)%ids.length
-        selected.current=ids[index]
-        const name=nav.find(x=>x[0]===ids[index])?.[1]||ids[index]
-        toast(t('Seleccionado: ','Selected: ')+name)
+        moveCursor(-1)
       }
 
-      if(action==='open'||action==='confirm'){
-        location.hash=selected.current
+      if(action==='select'){
+        selectCursor()
+      }
+
+      if(action==='confirm'||action==='open'){
+        confirmCursor()
       }
 
       if(action==='home'){
+        clearCursor()
         selected.current='home'
         location.hash='home'
       }
@@ -115,10 +191,12 @@ function Root(){
       const ids=['home','vision','scanner','gestures','analyzer','lab','history','settings']
 
       if(ids[e.key-1])location.hash=ids[e.key-1]
+
       if(e.code==='Space'){
         e.preventDefault()
         dispatchEvent(new Event('lens-pause'))
       }
+
       if(e.key==='Escape')dispatchEvent(new Event('lens-stop'))
     }
 
@@ -132,6 +210,7 @@ function Root(){
       removeEventListener('hashchange',hash)
       removeEventListener('keydown',key)
       removeEventListener('lens-gesture-action',gesture)
+      clearCursor()
     }
   },[])
 
@@ -148,6 +227,17 @@ function Root(){
   const id=page==='gestures'?'gestures':view[page]?page:'home'
 
   return <App.Provider value={{t,cfg,toast,save,online}}>
+
+    <style>{`
+      .gesture-cursor{
+        outline:3px solid #55e7ff !important;
+        outline-offset:4px !important;
+        box-shadow:0 0 0 5px #55e7ff35,0 0 22px #55e7ff90 !important;
+        position:relative;
+        z-index:5;
+        transition:outline .12s,box-shadow .12s;
+      }
+    `}</style>
 
     <nav
       className="bottom-nav"
