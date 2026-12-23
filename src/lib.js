@@ -4,19 +4,70 @@ import {createContext,useContext} from 'react'
 export const App=createContext()
 export const useApp=()=>useContext(App)
 
-const open=()=>new Promise((ok,no)=>{
-  const r=indexedDB.open('lens-ai',1)
-  r.onupgradeneeded=()=>r.result.createObjectStore('h',{keyPath:'id'})
-  r.onsuccess=()=>ok(r.result)
-  r.onerror=()=>no(r.error)
-})
+let dbPromise=null
+
+const open=()=>{
+  if(dbPromise)return dbPromise
+
+  dbPromise=new Promise((ok,no)=>{
+    const r=indexedDB.open('lens-ai',1)
+
+    r.onupgradeneeded=()=>{
+      if(!r.result.objectStoreNames.contains('h')){
+        r.result.createObjectStore('h',{keyPath:'id'})
+      }
+    }
+
+    r.onsuccess=()=>{
+      const d=r.result
+
+      d.onversionchange=()=>{
+        d.close()
+        dbPromise=null
+      }
+
+      ok(d)
+    }
+
+    r.onerror=()=>{
+      dbPromise=null
+      no(r.error)
+    }
+  })
+
+  return dbPromise
+}
 
 async function tx(mode,fn){
   const d=await open()
+
   return new Promise((ok,no)=>{
-    const t=d.transaction('h',mode),r=fn(t.objectStore('h'))
-    t.oncomplete=()=>{d.close();ok(r.result)}
-    t.onerror=t.onabort=()=>{d.close();no(t.error)}
+    let settled=false
+
+    const finish=(callback,value)=>{
+      if(settled)return
+      settled=true
+      callback(value)
+    }
+
+    try{
+      const t=d.transaction('h',mode)
+      const request=fn(t.objectStore('h'))
+
+      t.oncomplete=()=>{
+        finish(ok,request?.result)
+      }
+
+      t.onerror=()=>{
+        finish(no,t.error)
+      }
+
+      t.onabort=()=>{
+        finish(no,t.error||new Error('Transaction aborted'))
+      }
+    }catch(e){
+      finish(no,e)
+    }
   })
 }
 
@@ -31,9 +82,12 @@ export function thumb(src){
   const w=src.videoWidth||src.naturalWidth
   const h=src.videoHeight||src.naturalHeight
   const c=document.createElement('canvas')
+
   c.width=320
   c.height=320*h/w
+
   c.getContext('2d').drawImage(src,0,0,c.width,c.height)
+
   return new Promise(ok=>c.toBlob(ok,'image/jpeg',.7))
 }
 
@@ -53,8 +107,19 @@ export const status={}
 const subs=new Set()
 
 export const setStatus=(k,p)=>{
-  status[k]={mem:0,...status[k],...p}
-  subs.forEach(f=>f({...status}))
+  const next={mem:0,...status[k],...p}
+  const previous=status[k]
+
+  if(previous&&Object.keys(next).every(
+    key=>Object.is(next[key],previous[key])
+  )&&Object.keys(previous).every(
+    key=>Object.is(previous[key],next[key])
+  ))return
+
+  status[k]=next
+
+  const snapshot={...status}
+  subs.forEach(f=>f(snapshot))
 }
 
 const mem=(k,d)=>setStatus(k,{
@@ -62,7 +127,10 @@ const mem=(k,d)=>setStatus(k,{
   phase:null
 })
 
-export const onStatus=f=>(subs.add(f),()=>subs.delete(f))
+export const onStatus=f=>{
+  subs.add(f)
+  return ()=>subs.delete(f)
+}
 
 const LANGS=['spa','eng','por','fra']
 
@@ -72,24 +140,43 @@ const keys=async n=>window.caches&&await caches.has(n)
 
 function idb(mode,fn){
   return new Promise(async ok=>{
-    if(!(await indexedDB.databases?.())?.some(d=>d.name==='keyval-store'))
-      return ok(null)
-
-    const r=indexedDB.open('keyval-store')
-    r.onerror=()=>ok(null)
-
-    r.onsuccess=()=>{
-      const d=r.result
-      try{
-        const t=d.transaction('keyval',mode)
-        const q=fn(t.objectStore('keyval'))
-
-        t.oncomplete=()=>{d.close();ok(q?.result)}
-        t.onabort=()=>{d.close();ok(null)}
-      }catch{
-        d.close()
-        ok(null)
+    try{
+      if(!(await indexedDB.databases?.())?.some(d=>d.name==='keyval-store')){
+        return ok(null)
       }
+
+      const r=indexedDB.open('keyval-store')
+
+      r.onerror=()=>ok(null)
+
+      r.onsuccess=()=>{
+        const d=r.result
+
+        try{
+          if(!d.objectStoreNames.contains('keyval')){
+            d.close()
+            return ok(null)
+          }
+
+          const t=d.transaction('keyval',mode)
+          const q=fn(t.objectStore('keyval'))
+
+          t.oncomplete=()=>{
+            d.close()
+            ok(q?.result)
+          }
+
+          t.onerror=t.onabort=()=>{
+            d.close()
+            ok(null)
+          }
+        }catch{
+          d.close()
+          ok(null)
+        }
+      }
+    }catch{
+      ok(null)
     }
   })
 }
@@ -111,17 +198,19 @@ export async function inventory(){
     gestures:mp.includes(MP.gestures)
   }
 
-  for(const q of ['fast','high'])
+  for(const q of ['fast','high']){
     disk['classifier:'+q]=hf.some(u=>
       u.includes(clsId(q)+'/')&&u.includes('.onnx')
     )
+  }
 
-  for(const l of LANGS)
+  for(const l of LANGS){
     disk['ocr:'+l]=!!tess?.includes(`./${l}.traineddata`)
+  }
 
   const offline={}
 
-  for(const k in disk)
+  for(const k in disk){
     offline[k]=disk[k]&&(
       k.startsWith('ocr')
         ?has('tesseract.js-core')&&has('worker.min.js')
@@ -129,6 +218,7 @@ export async function inventory(){
           ?has('ort-wasm')
           :has('vision_wasm')
     )
+  }
 
   return {disk,offline}
 }
@@ -136,24 +226,29 @@ export async function inventory(){
 export async function wipeData(){
   await db.clear()
 
-  for(const n of await window.caches?.keys()||[])
-    if(n==='lens-models'||n==='lens-hf')
+  for(const n of await window.caches?.keys()||[]){
+    if(n==='lens-models'||n==='lens-hf'){
       await caches.delete(n)
+    }
+  }
 
   if(await window.caches?.has('transformers-cache')){
     const c=await caches.open('transformers-cache')
 
-    for(const r of await c.keys())
-      if(['fast','high'].some(q=>r.url.includes(clsId(q)+'/')))
+    for(const r of await c.keys()){
+      if(['fast','high'].some(q=>r.url.includes(clsId(q)+'/'))){
         await c.delete(r)
+      }
+    }
   }
 
   await idb('readwrite',s=>{
     LANGS.forEach(l=>s.delete(`./${l}.traineddata`))
   })
 
-  for(const k in status)
+  for(const k in status){
     setStatus(k,{ok:false,error:false})
+  }
 }
 
 async function modelBytes(url){
@@ -218,8 +313,11 @@ export async function loadTask(kind,runningMode='VIDEO'){
         if(closed)return
         closed=true
 
-        try{task.close()}
-        finally{mem(kind,-1)}
+        try{
+          task.close()
+        }finally{
+          mem(kind,-1)
+        }
       }
     }
   }catch(e){
@@ -254,9 +352,7 @@ export async function loadClassifier(quality,onProgress){
 
         progress_callback:info=>{
           if(info.status==='initiate'||info.status==='download'){
-            setStatus(id,{
-              phase:'downloading'
-            })
+            setStatus(id,{phase:'downloading'})
           }
 
           if(info.status==='progress_total'){
@@ -284,8 +380,12 @@ export async function loadClassifier(quality,onProgress){
 
     mem(id,1)
 
+    let closed=false
+
     return {
       run:async url=>{
+        if(closed)throw new Error('Classifier is closed')
+
         try{
           const out=await p(url,{top_k:5})
 
@@ -302,8 +402,14 @@ export async function loadClassifier(quality,onProgress){
       },
 
       close:async()=>{
-        try{await p.dispose()}
-        finally{mem(id,-1)}
+        if(closed)return
+        closed=true
+
+        try{
+          await p.dispose()
+        }finally{
+          mem(id,-1)
+        }
       }
     }
   }catch(e){
@@ -340,8 +446,11 @@ export async function loadOcr(lang,onPct){
 
     return {
       read:async src=>{
+        if(closed)throw new Error('OCR worker is closed')
+
         const {data}=await w.recognize(src)
         setStatus(id,{ok:true})
+
         return data.text.trim()
       },
 
@@ -349,8 +458,11 @@ export async function loadOcr(lang,onPct){
         if(closed)return
         closed=true
 
-        try{await w.terminate()}
-        finally{mem(id,-1)}
+        try{
+          await w.terminate()
+        }finally{
+          mem(id,-1)
+        }
       }
     }
   }catch(e){
@@ -382,11 +494,12 @@ export async function verify(id){
   )
 
   try{
-    if(kind==='classifier')
+    if(kind==='classifier'){
       await m.run(c.toDataURL())
-    else if(kind==='ocr'){
-      if(!/HOLA|123/i.test(await m.read(c)))
+    }else if(kind==='ocr'){
+      if(!/HOLA|123/i.test(await m.read(c))){
         throw new Error('ocr')
+      }
     }else{
       m.task[
         kind==='objects'?'detectForVideo':'recognizeForVideo'
