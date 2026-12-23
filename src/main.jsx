@@ -48,7 +48,7 @@ function Root(){
     }catch{}
   },[])
 
-  // SONIDOS LÍQUIDOS Y MUSICALES - VOLUMEN +60%
+  // SISTEMA DE AUDIO MEJORADO
   const playSound=useCallback((kind='tap')=>{
     const ctx=audioRef.current
     if(!ctx)return
@@ -61,6 +61,26 @@ function Root(){
     }
 
     try{
+      // Crear una salida de audio compartida una sola vez
+      if(!ctx.masterBus){
+        const compressor=ctx.createDynamicsCompressor()
+        const master=ctx.createGain()
+
+        compressor.threshold.value=-20
+        compressor.knee.value=12
+        compressor.ratio.value=10
+        compressor.attack.value=.003
+        compressor.release.value=.16
+
+        master.gain.value=1.35
+
+        compressor.connect(master)
+        master.connect(ctx.destination)
+
+        ctx.masterBus=compressor
+        ctx.masterGain=master
+      }
+
       const melodies={
         tap:[
           {f:880,at:0,d:.20,v:.045},
@@ -84,14 +104,14 @@ function Root(){
 
       notes.forEach(note=>{
         const start=now+note.at
+
         const osc=ctx.createOscillator()
         const harmonic=ctx.createOscillator()
         const filter=ctx.createBiquadFilter()
         const gain=ctx.createGain()
         const harmonicGain=ctx.createGain()
-        const master=ctx.createGain()
 
-        // Tono principal con caída líquida
+        // Tono principal líquido
         osc.type='sine'
         osc.frequency.setValueAtTime(note.f*1.18,start)
         osc.frequency.exponentialRampToValueAtTime(
@@ -103,7 +123,7 @@ function Root(){
           start+note.d
         )
 
-        // Armónico suave para dar brillo
+        // Armónico musical
         harmonic.type='sine'
         harmonic.frequency.setValueAtTime(note.f*2.02,start)
         harmonic.frequency.exponentialRampToValueAtTime(
@@ -111,6 +131,7 @@ function Root(){
           start+note.d
         )
 
+        // Filtro suave
         filter.type='lowpass'
         filter.frequency.setValueAtTime(2600,start)
         filter.frequency.exponentialRampToValueAtTime(
@@ -119,10 +140,10 @@ function Root(){
         )
         filter.Q.value=.65
 
-        // Volumen principal aumentado un 60%
+        // Volumen principal reforzado
         gain.gain.setValueAtTime(.0001,start)
         gain.gain.exponentialRampToValueAtTime(
-          note.v*1.6,
+          note.v*2.2,
           start+.018
         )
         gain.gain.exponentialRampToValueAtTime(
@@ -130,10 +151,10 @@ function Root(){
           start+note.d
         )
 
-        // Armónicos aumentados un 60%
+        // Volumen de armónicos reforzado
         harmonicGain.gain.setValueAtTime(.0001,start)
         harmonicGain.gain.exponentialRampToValueAtTime(
-          note.v*.256,
+          note.v*.352,
           start+.025
         )
         harmonicGain.gain.exponentialRampToValueAtTime(
@@ -141,17 +162,16 @@ function Root(){
           start+note.d*.75
         )
 
-        master.gain.value=.8
-
+        // Enviar ambos sonidos al compresor
         osc.connect(gain)
         harmonic.connect(harmonicGain)
         gain.connect(filter)
         harmonicGain.connect(filter)
-        filter.connect(master)
-        master.connect(ctx.destination)
+        filter.connect(ctx.masterBus)
 
         osc.start(start)
         harmonic.start(start)
+
         osc.stop(start+note.d+.02)
         harmonic.stop(start+note.d+.02)
       })
