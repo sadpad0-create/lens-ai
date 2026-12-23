@@ -29,49 +29,56 @@ function Root(){
   const toast=setMsg
   const refresh=()=>db.all().then(setHistory).catch(()=>toast(t('No se pudo abrir el almacenamiento.','Storage unavailable.')))
 
-  // SONIDOS PREMIUM
-  const unlockAudio=()=>{
-    if(!audioRef.current){
-      const AudioContextClass=window.AudioContext||window.webkitAudioContext
-      if(!AudioContextClass)return
-      audioRef.current=new AudioContextClass()
-    }
+  // SONIDOS PREMIUM - OPTIMIZADOS PARA ANDROID
+  const unlockAudio=async()=>{
+    try{
+      if(!audioRef.current){
+        const AudioContextClass=window.AudioContext||window.webkitAudioContext
+        if(!AudioContextClass)return
+        audioRef.current=new AudioContextClass()
+      }
 
-    if(audioRef.current.state==='suspended'){
-      audioRef.current.resume().catch(()=>{})
-    }
+      if(audioRef.current.state!=='running'){
+        await audioRef.current.resume()
+      }
+    }catch{}
   }
 
   const playSound=(kind='tap')=>{
     const ctx=audioRef.current
     if(!ctx)return
 
-    if(ctx.state==='suspended'){
-      ctx.resume().then(()=>playSound(kind)).catch(()=>{})
+    if(ctx.state!=='running'){
+      ctx.resume().then(()=>{
+        if(ctx.state==='running')playSound(kind)
+      }).catch(()=>{})
       return
     }
 
-    const notes=kind==='page'?[520,780]:kind==='success'?[660,990]:[740]
-    const now=ctx.currentTime
+    try{
+      const notes=kind==='page'?[520,780]:kind==='success'?[660,990]:[740]
+      const now=ctx.currentTime
 
-    notes.forEach((freq,i)=>{
-      const osc=ctx.createOscillator()
-      const gain=ctx.createGain()
-      const start=now+i*.055
+      notes.forEach((freq,i)=>{
+        const osc=ctx.createOscillator()
+        const gain=ctx.createGain()
+        const start=now+i*.075
 
-      osc.type='sine'
-      osc.frequency.setValueAtTime(freq,start)
-      osc.frequency.exponentialRampToValueAtTime(freq*1.18,start+.09)
+        osc.type='sine'
+        osc.frequency.setValueAtTime(freq,start)
+        osc.frequency.exponentialRampToValueAtTime(freq*1.12,start+.12)
 
-      gain.gain.setValueAtTime(.0001,start)
-      gain.gain.exponentialRampToValueAtTime(.035,start+.015)
-      gain.gain.exponentialRampToValueAtTime(.0001,start+.15)
+        gain.gain.setValueAtTime(.0001,start)
+        gain.gain.exponentialRampToValueAtTime(.13,start+.018)
+        gain.gain.exponentialRampToValueAtTime(.0001,start+.22)
 
-      osc.connect(gain)
-      gain.connect(ctx.destination)
-      osc.start(start)
-      osc.stop(start+.16)
-    })
+        osc.connect(gain)
+        gain.connect(ctx.destination)
+
+        osc.start(start)
+        osc.stop(start+.23)
+      })
+    }catch{}
   }
 
   const save=async(type,text,image)=>{
@@ -228,17 +235,17 @@ function Root(){
   useEffect(()=>{
     const uiSound=e=>{
       const target=e.target.closest?.('button,.btn,[role="button"]')
-      if(target&&!target.disabled&&!target.closest('nav.bottom-nav')){
-        playSound('tap')
-      }
+
+      if(!target||target.disabled||target.closest('nav.bottom-nav'))return
+
+      unlockAudio().then(()=>playSound('tap'))
     }
 
     const net=()=>setOnline(navigator.onLine)
 
     refresh()
 
-    addEventListener('pointerdown',unlockAudio,{once:true})
-    document.addEventListener('click',uiSound)
+    document.addEventListener('pointerdown',uiSound,true)
     addEventListener('online',net)
     addEventListener('offline',net)
 
@@ -303,8 +310,7 @@ function Root(){
     addEventListener('lens-gesture-action',gesture)
 
     return()=>{
-      removeEventListener('pointerdown',unlockAudio)
-      document.removeEventListener('click',uiSound)
+      document.removeEventListener('pointerdown',uiSound,true)
       removeEventListener('online',net)
       removeEventListener('offline',net)
       removeEventListener('hashchange',hash)
@@ -410,8 +416,8 @@ function Root(){
         border:'1px solid #75dfff80',
         borderRadius:28,
         background:'linear-gradient(180deg,#102d55ed,#071a38f5)',
-        backdropFilter:'blur(55px) saturate(240%)',
-        WebkitBackdropFilter:'blur(55px) saturate(240%)',
+        backdropFilter:'blur(18px) saturate(180%)',
+        WebkitBackdropFilter:'blur(18px) saturate(180%)',
         boxShadow:'inset 0 1px 2px #ffffff45,0 0 22px #168bff35,0 12px 40px #0006'
       }}
     >
@@ -431,9 +437,9 @@ function Root(){
             background:'radial-gradient(ellipse at 30% 18%,#ffffff80 0%,#ffffff35 22%,#8bdfff38 58%,#ffffff15 100%)',
             border:'1px solid #ffffff80',
             boxShadow:'0 0 20px #55dfff55,inset 0 2px 8px #ffffff85,inset 0 -4px 10px #55bfff30',
-            backdropFilter:'blur(18px) saturate(180%)',
-            WebkitBackdropFilter:'blur(18px) saturate(180%)',
-            transition:'transform .7s cubic-bezier(.22,1,.36,1),width .4s,height .4s',
+            backdropFilter:'blur(10px) saturate(150%)',
+            WebkitBackdropFilter:'blur(10px) saturate(150%)',
+            transition:'transform .28s cubic-bezier(.22,1,.36,1),width .25s,height .25s',
             willChange:'transform'
           }}
         />
