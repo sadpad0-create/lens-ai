@@ -305,6 +305,13 @@ function Root(){
         z-index:5;
         transition:outline .12s,box-shadow .12s;
       }
+
+      nav.bottom-nav>a[aria-current],
+      .bottom-nav>a[aria-current]{
+        background:transparent !important;
+        border-color:transparent !important;
+        box-shadow:none !important;
+      }
     `}</style>
 
     <nav
@@ -350,15 +357,16 @@ function Root(){
             width:bubble.w,
             height:bubble.h,
             transform:`translate3d(${bubble.x}px,${bubble.y}px,0)`,
-            borderRadius:19,
+            borderRadius:'50%',
             pointerEvents:'none',
             zIndex:0,
-            background:'linear-gradient(135deg,#ffffff45,#8bdfff35,#ffffff15)',
-            border:'1px solid #ffffff85',
-            boxShadow:'0 0 18px #55dfff55,inset 0 1px 5px #ffffff90',
-            backdropFilter:'blur(18px)',
-            WebkitBackdropFilter:'blur(18px)',
-            transition:'transform .65s cubic-bezier(.22,1,.36,1),width .4s,height .4s'
+            background:'radial-gradient(ellipse at 30% 18%,#ffffff80 0%,#ffffff35 22%,#8bdfff38 58%,#ffffff15 100%)',
+            border:'1px solid #ffffff80',
+            boxShadow:'0 0 20px #55dfff55,inset 0 2px 8px #ffffff85,inset 0 -4px 10px #55bfff30',
+            backdropFilter:'blur(18px) saturate(180%)',
+            WebkitBackdropFilter:'blur(18px) saturate(180%)',
+            transition:'transform .7s cubic-bezier(.22,1,.36,1),width .4s,height .4s',
+            willChange:'transform'
           }}
         />
       }
