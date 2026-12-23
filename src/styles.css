@@ -813,7 +813,7 @@ nav.bottom-nav a *{
   }
 }
 .page-transition{
-  animation:premiumEnter .32s ease-out both;
+  animation:premiumEnter .40s ease-out both;
   transform-origin:center top;
   will-change:opacity,transform;
 }
