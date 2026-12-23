@@ -11,7 +11,6 @@ const GESTURES={
   Thumb_Down:['Pulgar abajo','Thumb down','👎'],
   Thumb_Up:['Pulgar arriba','Thumb up','👍'],
   Victory:['Victoria','Victory','✌️'],
-  ILoveYou:['Te quiero','I love you','🤟'],
   Pinch:['Pellizco','Pinch','🤏']
 }
 
@@ -20,7 +19,6 @@ const translateHand=(name,lang)=>{
   return name==='Left'?'Izquierda':name==='Right'?'Derecha':name||''
 }
 
-// Detecta el pellizco usando los puntos de la mano.
 const isPinching=points=>{
   if(!points||points.length<21)return false
 
@@ -131,11 +129,10 @@ export default function Live({kind}){
     )
   }
 
-  // Pellizco inmediato; los demás gestos conservan su doble detección.
   const handleGesture=(name,score)=>{
     if(!handsFreeRef.current)return
 
-    if(!name||name==='None'||name==='Open_Palm'||score<0.70){
+    if(!name||name==='None'||name==='Open_Palm'||name==='ILoveYou'||score<0.70){
       neutralCount.current++
       candidateRef.current=''
       candidateCount.current=0
@@ -194,7 +191,6 @@ export default function Live({kind}){
     const actions={
       Pointing_Up:'next',
       Victory:'previous',
-      ILoveYou:'select',
       Thumb_Up:'confirm',
       Thumb_Down:'home'
     }
