@@ -1,4 +1,3 @@
-
 import {useEffect,useRef,useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import {House,ScanEye,ScanText,Hand,Image,FlaskConical,History as Hist,Settings as Cog} from 'lucide-react'
@@ -95,7 +94,7 @@ function Root(){
   const tools=[
     ['vision','Vision AI',ScanEye,t('Detecta objetos en vivo','Live object detection')],
     ['scanner','Image Scanner',ScanText,t('Extrae texto de fotos','Extract text from photos')],
-    ['gestures','Gesture AI',Hand,t('Reconoce manos y gestos','Hands and gestures')],
+    ['gestures','Gesture AI',Hand,t('Reconoce manos y gestos','Hand and gesture recognition')],
     ['analyzer','Image Analyzer',Image,t('Clasifica imágenes','Classify images')],
     ['lab','AI Lab',FlaskConical,t('Modelos y su estado','Models and status')]
   ]
@@ -439,7 +438,7 @@ function Root(){
             boxShadow:'0 0 20px #55dfff55,inset 0 2px 8px #ffffff85,inset 0 -4px 10px #55bfff30',
             backdropFilter:'blur(10px) saturate(150%)',
             WebkitBackdropFilter:'blur(10px) saturate(150%)',
-            transition:'transform .28s cubic-bezier(.22,1,.36,1),width .25s,height .25s',
+            transition:'transform .65s cubic-bezier(.22,1,.36,1),width .55s,height .55s',
             willChange:'transform'
           }}
         />
