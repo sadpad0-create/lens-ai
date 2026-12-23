@@ -1,6 +1,7 @@
+
 import {useEffect,useRef,useState} from 'react'
 import {Upload,Copy,Download,Trash2,Eraser,ScanText,Sparkles,Camera} from 'lucide-react'
-import {useApp,db,thumb,status,onStatus,loadClassifier,loadOcr,inventory,verify,wipeData,clsId} from './lib'
+import {useApp,db,thumb,status,onStatus,loadTask,loadOcr,inventory,verify,wipeData,clsId} from './lib'
 import {Bars} from './camera'
 
 const date=(d,l)=>new Date(d).toLocaleString(l)
@@ -67,30 +68,145 @@ export function Scanner(){
 
 export function Analyzer(){
   const {t,cfg,save}=useApp()
-  const [url,setFile,img]=useImage(),[res,setRes]=useState([]),[busy,setBusy]=useState(false),[pct,setPct]=useState(0),[err,setErr]=useState('')
-  const model=useRef(null),queue=useRef(Promise.resolve()),run=useRef(0)
-  useEffect(()=>()=>{run.current++;const p=model.current;model.current=null;p?.then(m=>queue.current.then(()=>m.close()),()=>{})},[])
-  async function analyze(){
-    const id=++run.current,source=url;setBusy(true);setErr('');setPct(0);setRes([])
-    try{
-      const image=cfg.thumbs?await thumb(img.current):null
-      model.current||=loadClassifier(cfg.quality,p=>setPct(p)).catch(e=>{model.current=null;throw e})
-      const m=await model.current
-      if(id!==run.current)return
-      const job=queue.current.then(()=>id===run.current?m.run(source):null)
-      queue.current=job.catch(()=>{})
-      const out=await job
-      if(!out||id!==run.current)return
-      const items=out.map(o=>({name:o.label,score:o.score}));setRes(items)
-      save('classifier',items.map(i=>`${i.name}: ${(i.score*100).toFixed(1)}%`).join('\n'),image)
-    }catch{if(id===run.current)setErr(t('No se pudo analizar. Revisa tu conexión e inténtalo de nuevo.','Analysis failed. Check your connection and retry.'))}
-    finally{if(id===run.current)setBusy(false)}
+  const [url,setFile,img]=useImage()
+  const [res,setRes]=useState([])
+  const [busy,setBusy]=useState(false)
+  const [err,setErr]=useState('')
+  const model=useRef(null)
+  const run=useRef(0)
+
+  const names={
+    person:'persona',bicycle:'bicicleta',car:'auto',
+    motorcycle:'motocicleta',airplane:'avión',bus:'autobús',
+    train:'tren',truck:'camión',boat:'barco',
+    traffic_light:'semáforo',fire_hydrant:'hidrante',
+    stop_sign:'señal de alto',bench:'banco',
+    bird:'pájaro',cat:'gato',dog:'perro',
+    horse:'caballo',sheep:'oveja',cow:'vaca',
+    elephant:'elefante',bear:'oso',zebra:'cebra',
+    giraffe:'jirafa',backpack:'mochila',umbrella:'paraguas',
+    handbag:'bolso',tie:'corbata',suitcase:'maleta',
+    frisbee:'frisbee',skis:'esquís',snowboard:'tabla de snowboard',
+    sports_ball:'pelota',kite:'cometa',baseball_bat:'bate',
+    baseball_glove:'guante de béisbol',skateboard:'patineta',
+    surfboard:'tabla de surf',tennis_racket:'raqueta',
+    bottle:'botella',wine_glass:'copa',cup:'taza',
+    fork:'tenedor',knife:'cuchillo',spoon:'cuchara',
+    bowl:'tazón',banana:'plátano',apple:'manzana',
+    sandwich:'sándwich',orange:'naranja',broccoli:'brócoli',
+    carrot:'zanahoria',hot_dog:'hot dog',pizza:'pizza',
+    donut:'dona',cake:'pastel',chair:'silla',
+    couch:'sofá',potted_plant:'planta en maceta',
+    bed:'cama',dining_table:'mesa',toilet:'inodoro',
+    tv:'televisor',laptop:'computadora portátil',
+    mouse:'ratón',remote:'control remoto',
+    keyboard:'teclado',cell_phone:'celular',
+    microwave:'microondas',oven:'horno',toaster:'tostadora',
+    sink:'lavadero',refrigerator:'refrigeradora',
+    book:'libro',clock:'reloj',vase:'jarrón',
+    scissors:'tijeras',teddy_bear:'oso de peluche',
+    hair_drier:'secador',toothbrush:'cepillo de dientes'
   }
-  const change=f=>{run.current++;setRes([]);setBusy(false);setPct(0);setErr('');setFile(f)}
-  return <><Picker url={url} imgRef={img} setFile={change}/>
-    <div className="row"><button className="primary" disabled={!url||busy} onClick={analyze}><Sparkles/>{t('Analizar','Analyze')}</button><button disabled={!url} onClick={()=>change(null)}><Eraser/>{t('Limpiar','Clear')}</button></div>
-    {busy&&<p><i className="spin"/> {t('Procesando','Processing')} {pct?pct+'%':''}</p>}{err&&<p className="error">{err}</p>}
-    <Bars items={res} empty={t('Los resultados aparecerán aquí (etiquetas del modelo en inglés).','Results will appear here.')}/>
+
+  useEffect(()=>{
+    return ()=>{
+      run.current++
+      const p=model.current
+      model.current=null
+      p?.then(m=>m.close(),()=>{})
+    }
+  },[])
+
+  async function analyze(){
+    const id=++run.current
+    setBusy(true)
+    setErr('')
+    setRes([])
+
+    try{
+      if(!img.current?.complete||!img.current.naturalWidth)
+        throw new Error('image')
+
+      model.current ||= loadTask('objects','IMAGE').catch(e=>{
+        model.current=null
+        throw e
+      })
+
+      const detector=await model.current
+      if(id!==run.current)return
+
+      const output=detector.task.detect(img.current)
+
+      const items=output.detections.map(d=>{
+        const category=d.categories?.[0]
+        const box=d.boundingBox
+        const x=box?box.originX+box.width/2:0
+        const y=box?box.originY+box.height/2:0
+        const w=img.current.naturalWidth
+        const h=img.current.naturalHeight
+
+        const horizontal=x<w/3?'izquierda':x>w*2/3?'derecha':'centro'
+        const vertical=y<h/3?'arriba':y>h*2/3?'abajo':'centro'
+        const position=vertical==='centro'
+          ?horizontal
+          :horizontal==='centro'?vertical:`${vertical} a la ${horizontal}`
+
+        const label=category?.categoryName||'Objeto'
+        const name=names[label]||label
+
+        return {
+          name:`${name} · ${position}`,
+          score:category?.score||0
+        }
+      })
+
+      if(id!==run.current)return
+
+      setRes(items)
+
+      if(items.length){
+        const text=items.map(i=>
+          `${i.name}: ${(i.score*100).toFixed(1)}%`
+        ).join('\n')
+        const image=cfg.thumbs?await thumb(img.current):null
+        if(id===run.current)save('classifier',text,image)
+      }
+    }catch(e){
+      if(id===run.current)
+        setErr(t(
+          'No se pudo analizar la imagen. Comprueba tu conexión e inténtalo de nuevo.',
+          'Could not analyze the image. Check your connection and retry.'
+        ))
+    }finally{
+      if(id===run.current)setBusy(false)
+    }
+  }
+
+  const change=f=>{
+    run.current++
+    setRes([])
+    setBusy(false)
+    setErr('')
+    setFile(f)
+  }
+
+  return <>
+    <Picker url={url} imgRef={img} setFile={change}/>
+    <Notice id="objects"/>
+    <div className="row">
+      <button className="primary" disabled={!url||busy} onClick={analyze}>
+        <Sparkles/>{t('Analizar objetos','Analyze objects')}
+      </button>
+      <button disabled={!url} onClick={()=>change(null)}>
+        <Eraser/>{t('Limpiar','Clear')}
+      </button>
+    </div>
+    {busy&&<p><i className="spin"/> {t('Detectando objetos...','Detecting objects...')}</p>}
+    {err&&<p className="error">{err}</p>}
+    <Bars items={res} empty={t(
+      'Aquí aparecerán los objetos detectados y sus posiciones.',
+      'Detected objects and their positions will appear here.'
+    )}/>
   </>
 }
 
