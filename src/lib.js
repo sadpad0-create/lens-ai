@@ -1,3 +1,4 @@
+
 import {createContext,useContext} from 'react'
 export const App=createContext()
 export const useApp=()=>useContext(App)
@@ -74,7 +75,6 @@ export async function loadClassifier(quality,onProgress){
     setStatus(id,{phase:disk[id]?'loading':'downloading',error:false})
 
     const {pipeline,env}=await import('@huggingface/transformers')
-
     env.allowRemoteModels=true
     env.useBrowserCache=true
     env.useCustomCache=false
@@ -90,7 +90,6 @@ export async function loadClassifier(quality,onProgress){
     })
 
     mem(id,1)
-
     return {
       run:async url=>{
         try{
@@ -123,7 +122,10 @@ export async function loadOcr(lang,onPct){
     mem(id,1)
     let closed=false
     return {read:async src=>{const {data}=await w.recognize(src);setStatus(id,{ok:true});return data.text.trim()},close:async()=>{if(closed)return;closed=true;try{await w.terminate()}finally{mem(id,-1)}}}
-  }catch(e){setStatus(id,{phase:null,error:true});throw e}
+  }catch(e){
+    setStatus(id,{phase:null,error:true})
+    throw e
+  }
 }
 
 export async function verify(id){
@@ -136,6 +138,10 @@ export async function verify(id){
     else if(kind==='ocr'){if(!/HOLA|123/i.test(await m.read(c)))throw new Error('ocr')}
     else m.task[kind==='objects'?'detectForVideo':'recognizeForVideo'](c,performance.now())
     setStatus(id,{ok:true,error:false})
-  }catch(e){setStatus(id,{error:true});throw e}
-  finally{await m.close()}
+  }catch(e){
+    setStatus(id,{error:true})
+    throw e
+  }finally{
+    await m.close()
+  }
 }
