@@ -11,12 +11,34 @@ const GESTURES={
   Thumb_Down:['Pulgar abajo','Thumb down','👎'],
   Thumb_Up:['Pulgar arriba','Thumb up','👍'],
   Victory:['Victoria','Victory','✌️'],
-  ILoveYou:['Te quiero','I love you','🤟']
+  ILoveYou:['Te quiero','I love you','🤟'],
+  Pinch:['Pellizco','Pinch','🤏']
 }
 
 const translateHand=(name,lang)=>{
   if(lang==='en')return name||''
   return name==='Left'?'Izquierda':name==='Right'?'Derecha':name||''
+}
+
+// Detecta el pellizco usando los puntos de la mano.
+const isPinching=points=>{
+  if(!points||points.length<21)return false
+
+  const wrist=points[0]
+  const thumb=points[4]
+  const index=points[8]
+  const middleBase=points[9]
+  const middleTip=points[12]
+
+  const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)
+
+  const palm=distance(wrist,middleBase)
+  if(!palm)return false
+
+  const pinchDistance=distance(thumb,index)/palm
+  const middleExtension=distance(wrist,middleTip)/palm
+
+  return pinchDistance<0.28&&middleExtension>1.15
 }
 
 export default function Live({kind}){
@@ -158,6 +180,7 @@ export default function Live({kind}){
     const actions={
       Pointing_Up:'next',
       Victory:'previous',
+      Pinch:'mode-toggle',
       ILoveYou:'select',
       Thumb_Up:'confirm',
       Thumb_Down:'home'
@@ -315,19 +338,20 @@ export default function Live({kind}){
           })
 
           const first=r.gestures?.[0]?.[0]
+          const pinching=isPinching(r.landmarks?.[0])
 
-          if(first){
-            handleGesture(first.categoryName,first.score)
-          }else{
-            handleGesture('None',0)
-          }
+          const detectedName=pinching?'Pinch':first?.categoryName||'None'
+          const detectedScore=pinching?0.98:first?.score||0
 
-          setRes(r.gestures.map((x,i)=>{
-            const n=GESTURES[x[0].categoryName]
+          handleGesture(detectedName,detectedScore)
+
+          setRes(r.landmarks.map((p,i)=>{
+            const isPinch=pinching&&i===0
+            const n=isPinch?GESTURES.Pinch:GESTURES[r.gestures?.[i]?.[0]?.categoryName]
 
             return {
               name:n?`${n[2]} ${t(n[0],n[1])}`:t('Sin gesto reconocido','No gesture recognized'),
-              score:x[0].score,
+              score:isPinch?0.98:r.gestures?.[i]?.[0]?.score||0,
               hand:translateHand(r.handedness[i]?.[0].categoryName,cfg.lang)
             }
           }))
