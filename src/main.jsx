@@ -33,7 +33,7 @@ function Root(){
     [t]
   )
 
-  // SONIDOS LÍQUIDOS - EFECTO DE AGUA
+  // SONIDOS LIQUIDOS - EFECTO DE AGUA
   const unlockAudio=useCallback(async()=>{
     try{
       if(!audioRef.current){
@@ -248,7 +248,6 @@ function Root(){
   },[msg])
 
   useEffect(()=>{
-    // SONIDO PARA TODOS LOS BOTONES Y ELEMENTOS INTERACTIVOS
     const uiSound=e=>{
       const target=e.target.closest?.(
         'button,.btn,[role="button"],nav.bottom-nav a'
@@ -502,67 +501,71 @@ function Root(){
       ))}
     </nav>
 
-    <main key={id} className="page-transition">
-      {id!=='home'&&<h1>{nav.find(n=>n[0]===id)[1]}</h1>}
+    <main className="page-transition">
 
-      {!online&&<p className="error" role="status">{t('Sin conexión','Offline')}</p>}
+      <div key={id}>
+        {id!=='home'&&<h1>{nav.find(n=>n[0]===id)[1]}</h1>}
 
-      {{vision:'objects',gestures:'gestures',analyzer:'classifier:'+cfg.quality}[id]&&
-        <Notice id={{vision:'objects',gestures:'gestures',analyzer:'classifier:'+cfg.quality}[id]}/>
-      }
+        {!online&&<p className="error" role="status">{t('Sin conexión','Offline')}</p>}
 
-      {view[id]}
+        {{vision:'objects',gestures:'gestures',analyzer:'classifier:'+cfg.quality}[id]&&
+          <Notice id={{vision:'objects',gestures:'gestures',analyzer:'classifier:'+cfg.quality}[id]}/>
+        }
+
+        {view[id]}
+
+        {id==='gestures'&&
+          <section style={{
+            margin:'18px 0 110px',
+            padding:16,
+            borderRadius:20,
+            background:'var(--glass)',
+            border:'1px solid var(--line)'
+          }}>
+            <h2 style={{marginTop:0}}>{t('📖 Guía de gestos','📖 Gesture guide')}</h2>
+
+            <p className="muted">
+              {t(
+                'Realiza los gestos lentamente y mantenlos un instante. Mantén tu mano visible dentro del encuadre, procura tener buena iluminación y evita obstáculos o movimientos bruscos. Se recomienda usar la cámara frontal.',
+                'Perform gestures slowly and hold them briefly. Keep your hand visible in the frame, use good lighting, and avoid obstacles or sudden movements. The front camera is recommended.'
+              )}
+            </p>
+
+            <div style={{
+              display:'grid',
+              gridTemplateColumns:'repeat(auto-fit,minmax(220px,1fr))',
+              gap:10
+            }}>
+              {[
+                ['☝️',t('Dedo índice','Index finger'),t('Siguiente ventana o control.','Next page or control.')],
+                ['✌️',t('Dos dedos','Two fingers'),t('Ventana o control anterior.','Previous page or control.')],
+                ['🤏',t('Pellizco','Pinch'),t('Alterna entre modo navegación y selección. Al entrar en selección, resalta el primer control.','Switches between navigation and selection. When entering selection, highlights the first control.')],
+                ['👍',t('Pulgar arriba','Thumb up'),t('Confirma o activa el control resaltado. En campos de texto, permite comenzar a escribir.','Confirms or activates the highlighted control. In text fields, prepares them for typing.')],
+                ['👎',t('Pulgar abajo','Thumb down'),t('Regresa directamente a la pantalla de inicio.','Returns directly to the home screen.')],
+                ['✊',t('Puño cerrado','Closed fist'),t('Pausa o reanuda los comandos manos libres sin apagar la cámara ni detener el análisis.','Pauses or resumes hands-free commands without turning off the camera or stopping analysis.')]
+              ].map(([emoji,name,desc])=>(
+                <div key={name} style={{
+                  padding:13,
+                  borderRadius:15,
+                  background:'var(--glass-strong)',
+                  border:'1px solid var(--line)'
+                }}>
+                  <div style={{fontSize:25,marginBottom:5}}>{emoji}</div>
+                  <strong>{name}</strong>
+                  <p className="muted" style={{fontSize:13,marginBottom:0}}>
+                    {desc}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </section>
+        }
+      </div>
 
       <div style={{display:id==='gestures'?'block':'none'}}>
         <Live kind="gestures"/>
       </div>
 
-      {id==='gestures'&&
-        <section style={{
-          margin:'18px 0 110px',
-          padding:16,
-          borderRadius:20,
-          background:'var(--glass)',
-          border:'1px solid var(--line)'
-        }}>
-          <h2 style={{marginTop:0}}>{t('📖 Guía de gestos','📖 Gesture guide')}</h2>
-
-          <p className="muted">
-            {t(
-              'Realiza los gestos lentamente y mantenlos un instante. Mantén tu mano visible dentro del encuadre, procura tener buena iluminación y evita obstáculos o movimientos bruscos. Se recomienda usar la cámara frontal.',
-              'Perform gestures slowly and hold them briefly. Keep your hand visible in the frame, use good lighting, and avoid obstacles or sudden movements. The front camera is recommended.'
-            )}
-          </p>
-
-          <div style={{
-            display:'grid',
-            gridTemplateColumns:'repeat(auto-fit,minmax(220px,1fr))',
-            gap:10
-          }}>
-            {[
-              ['☝️',t('Dedo índice','Index finger'),t('Siguiente ventana o control.','Next page or control.')],
-              ['✌️',t('Dos dedos','Two fingers'),t('Ventana o control anterior.','Previous page or control.')],
-              ['🤏',t('Pellizco','Pinch'),t('Alterna entre modo navegación y selección. Al entrar en selección, resalta el primer control.','Switches between navigation and selection. When entering selection, highlights the first control.')],
-              ['👍',t('Pulgar arriba','Thumb up'),t('Confirma o activa el control resaltado. En campos de texto, permite comenzar a escribir.','Confirms or activates the highlighted control. In text fields, prepares them for typing.')],
-              ['👎',t('Pulgar abajo','Thumb down'),t('Regresa directamente a la pantalla de inicio.','Returns directly to the home screen.')],
-              ['✊',t('Puño cerrado','Closed fist'),t('Pausa o reanuda los comandos manos libres sin apagar la cámara ni detener el análisis.','Pauses or resumes hands-free commands without turning off the camera or stopping analysis.')]
-            ].map(([emoji,name,desc])=>(
-              <div key={name} style={{
-                padding:13,
-                borderRadius:15,
-                background:'var(--glass-strong)',
-                border:'1px solid var(--line)'
-              }}>
-                <div style={{fontSize:25,marginBottom:5}}>{emoji}</div>
-                <strong>{name}</strong>
-                <p className="muted" style={{fontSize:13,marginBottom:0}}>
-                  {desc}
-                </p>
-              </div>
-            ))}
-          </div>
-        </section>
-      }
     </main>
 
     {id==='gestures'&&
