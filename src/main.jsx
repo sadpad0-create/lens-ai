@@ -16,9 +16,11 @@ function Root(){
   const [history,setHistory]=useState([])
   const [msg,setMsg]=useState('')
   const [online,setOnline]=useState(navigator.onLine)
+  const [selectMode,setSelectMode]=useState(false)
 
   const selected=useRef(location.hash.slice(1)||'home')
   const cursor=useRef(null)
+  const modeRef=useRef(false)
 
   const t=(es,en)=>cfg.lang==='en'?en:es
   const toast=setMsg
@@ -58,11 +60,10 @@ function Root(){
 
   const getTargets=()=>{
     return Array.from(document.querySelectorAll(
-      'main a[href],main button,main input:not([type="hidden"]),main select,main textarea,main summary,main [tabindex]:not([tabindex="-1"])'
+      'main a[href],main button:not(:disabled),main input:not(:disabled):not([type="hidden"]),main select:not(:disabled),main textarea:not(:disabled),main summary,main [tabindex]:not([tabindex="-1"])'
     )).filter(el=>{
       const style=getComputedStyle(el)
-      return !el.disabled&&
-        el.getClientRects().length>0&&
+      return el.getClientRects().length>0&&
         style.visibility!=='hidden'&&
         style.display!=='none'&&
         !el.closest('[aria-hidden="true"]')
@@ -74,14 +75,13 @@ function Root(){
 
     if(!targets.length){
       clearCursor()
+      toast(t('No hay controles disponibles.','No controls available.'))
       return
     }
 
     let index=targets.indexOf(cursor.current)
 
-    if(index<0){
-      index=direction>0?-1:0
-    }
+    if(index<0)index=direction>0?-1:0
 
     index=(index+direction+targets.length)%targets.length
 
@@ -90,7 +90,6 @@ function Root(){
     const target=targets[index]
     cursor.current=target
     target.classList.add('gesture-cursor')
-
     target.scrollIntoView({block:'nearest',behavior:'smooth'})
 
     const name=target.getAttribute('aria-label')||
@@ -110,9 +109,7 @@ function Root(){
     }
 
     target.focus({preventScroll:true})
-
-    toast(t('Seleccionado: ','Selected: ')+
-      (target.getAttribute('aria-label')||target.innerText?.trim().slice(0,40)||target.tagName))
+    toast(t('Control seleccionado','Control selected'))
   }
 
   const confirmCursor=()=>{
@@ -124,7 +121,49 @@ function Root(){
       return
     }
 
+    if(target.tagName==='SELECT'&&target.showPicker){
+      try{
+        target.showPicker()
+        return
+      }catch{}
+    }
+
+    if(target.matches('input[type="text"],input[type="search"],input[type="email"],input[type="number"],textarea')){
+      target.focus()
+      return
+    }
+
     target.click()
+  }
+
+  const changePage=direction=>{
+    const ids=['home','vision','scanner','gestures','analyzer','lab','history','settings']
+    let index=ids.indexOf(selected.current)
+
+    if(index<0)index=0
+
+    index=(index+direction+ids.length)%ids.length
+
+    const next=ids[index]
+    selected.current=next
+
+    const name=nav.find(x=>x[0]===next)?.[1]||next
+
+    toast(t('Ventana: ','Page: ')+name)
+    location.hash=next
+  }
+
+  const toggleMode=()=>{
+    const next=!modeRef.current
+
+    modeRef.current=next
+    setSelectMode(next)
+    clearCursor()
+
+    toast(next
+      ?t('Modo selección activado','Selection mode enabled')
+      :t('Modo navegación activado','Navigation mode enabled')
+    )
   }
 
   useEffect(()=>{
@@ -162,12 +201,19 @@ function Root(){
     const gesture=e=>{
       const action=e.detail
 
+      if(action==='mode-toggle'){
+        toggleMode()
+        return
+      }
+
       if(action==='next'){
-        moveCursor(1)
+        if(modeRef.current)moveCursor(1)
+        else changePage(1)
       }
 
       if(action==='previous'){
-        moveCursor(-1)
+        if(modeRef.current)moveCursor(-1)
+        else changePage(-1)
       }
 
       if(action==='select'){
@@ -235,7 +281,6 @@ function Root(){
         box-shadow:0 0 0 5px #55e7ff35,0 0 22px #55e7ff90 !important;
         position:relative;
         z-index:5;
-        transition:outline .12s,box-shadow .12s;
       }
     `}</style>
 
@@ -320,6 +365,16 @@ function Root(){
         <Live kind="gestures"/>
       </div>
     </main>
+
+    {kind!=='objects'&&null}
+
+    {id==='gestures'&&
+      <div className="muted" style={{textAlign:'center',padding:'4px 12px'}}>
+        {selectMode
+          ?t('🤏 Modo selección activo','🤏 Selection mode active')
+          :t('🧭 Modo navegación activo','🧭 Navigation mode active')}
+      </div>
+    }
 
     {msg&&<div className="toast" role="status">{msg}</div>}
 
