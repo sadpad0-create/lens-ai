@@ -750,3 +750,21 @@ textarea{
 :root[data-theme=light] select{
   background:#ffffff25!important;
 }
+/* ULTRA LIQUID GLASS */
+.card,.item,.drop{
+  background:#071a3020!important;
+  backdrop-filter:blur(55px) saturate(240%)!important;
+  -webkit-backdrop-filter:blur(55px) saturate(240%)!important;
+  border-color:#bceaff30!important;
+}
+
+nav{
+  background:#071a3025!important;
+  backdrop-filter:blur(55px) saturate(240%)!important;
+  -webkit-backdrop-filter:blur(55px) saturate(240%)!important;
+}
+
+textarea,button,.btn,select{
+  backdrop-filter:blur(35px) saturate(220%)!important;
+  -webkit-backdrop-filter:blur(35px) saturate(220%)!important;
+}
