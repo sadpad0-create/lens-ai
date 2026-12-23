@@ -306,6 +306,14 @@ function Root(){
         transition:outline .12s,box-shadow .12s;
       }
 
+      nav.bottom-nav,
+      nav.bottom-nav a,
+      nav.bottom-nav a *{
+        -webkit-tap-highlight-color:transparent !important;
+        -webkit-touch-callout:none;
+        tap-highlight-color:transparent;
+      }
+
       nav.bottom-nav>a[aria-current],
       .bottom-nav>a[aria-current]{
         background:transparent !important;
