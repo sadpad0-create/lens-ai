@@ -23,16 +23,63 @@ function Root(){
   const cursor=useRef(null)
   const modeRef=useRef(false)
   const navRef=useRef(null)
+  const audioRef=useRef(null)
 
   const t=(es,en)=>cfg.lang==='en'?en:es
   const toast=setMsg
   const refresh=()=>db.all().then(setHistory).catch(()=>toast(t('No se pudo abrir el almacenamiento.','Storage unavailable.')))
+
+  // SONIDOS PREMIUM
+  const unlockAudio=()=>{
+    if(!audioRef.current){
+      const AudioContextClass=window.AudioContext||window.webkitAudioContext
+      if(!AudioContextClass)return
+      audioRef.current=new AudioContextClass()
+    }
+
+    if(audioRef.current.state==='suspended'){
+      audioRef.current.resume().catch(()=>{})
+    }
+  }
+
+  const playSound=(kind='tap')=>{
+    const ctx=audioRef.current
+    if(!ctx)return
+
+    if(ctx.state==='suspended'){
+      ctx.resume().then(()=>playSound(kind)).catch(()=>{})
+      return
+    }
+
+    const notes=kind==='page'?[520,780]:kind==='success'?[660,990]:[740]
+    const now=ctx.currentTime
+
+    notes.forEach((freq,i)=>{
+      const osc=ctx.createOscillator()
+      const gain=ctx.createGain()
+      const start=now+i*.055
+
+      osc.type='sine'
+      osc.frequency.setValueAtTime(freq,start)
+      osc.frequency.exponentialRampToValueAtTime(freq*1.18,start+.09)
+
+      gain.gain.setValueAtTime(.0001,start)
+      gain.gain.exponentialRampToValueAtTime(.035,start+.015)
+      gain.gain.exponentialRampToValueAtTime(.0001,start+.15)
+
+      osc.connect(gain)
+      gain.connect(ctx.destination)
+      osc.start(start)
+      osc.stop(start+.16)
+    })
+  }
 
   const save=async(type,text,image)=>{
     try{
       await db.put({id:Date.now(),type,text,image})
       await refresh()
       toast(t('Guardado en historial','Saved to history'))
+      playSound('success')
     }catch{
       toast(t('No se pudo guardar.','Could not save.'))
     }
@@ -179,9 +226,19 @@ function Root(){
   },[msg])
 
   useEffect(()=>{
-    refresh()
+    const uiSound=e=>{
+      const target=e.target.closest?.('button,.btn,[role="button"]')
+      if(target&&!target.disabled&&!target.closest('nav.bottom-nav')){
+        playSound('tap')
+      }
+    }
 
     const net=()=>setOnline(navigator.onLine)
+
+    refresh()
+
+    addEventListener('pointerdown',unlockAudio,{once:true})
+    document.addEventListener('click',uiSound)
     addEventListener('online',net)
     addEventListener('offline',net)
 
@@ -194,6 +251,7 @@ function Root(){
       selected.current=id
       clearCursor()
       scrollTo(0,0)
+      playSound('page')
     }
 
     const gesture=e=>{
@@ -245,6 +303,8 @@ function Root(){
     addEventListener('lens-gesture-action',gesture)
 
     return()=>{
+      removeEventListener('pointerdown',unlockAudio)
+      document.removeEventListener('click',uiSound)
       removeEventListener('online',net)
       removeEventListener('offline',net)
       removeEventListener('hashchange',hash)
@@ -414,7 +474,7 @@ function Root(){
       ))}
     </nav>
 
-    <main>
+    <main key={id} className="page-transition">
       {id!=='home'&&<h1>{nav.find(n=>n[0]===id)[1]}</h1>}
 
       {!online&&<p className="error" role="status">{t('Sin conexión','Offline')}</p>}
