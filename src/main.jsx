@@ -99,19 +99,6 @@ function Root(){
     toast(t('Control: ','Control: ')+name)
   }
 
-  const selectCursor=()=>{
-    const targets=getTargets()
-    const target=targets.includes(cursor.current)?cursor.current:null
-
-    if(!target){
-      toast(t('No hay ningún control seleccionado.','No control selected.'))
-      return
-    }
-
-    target.focus({preventScroll:true})
-    toast(t('Control seleccionado','Control selected'))
-  }
-
   const confirmCursor=()=>{
     const targets=getTargets()
     const target=targets.includes(cursor.current)?cursor.current:null
@@ -121,18 +108,26 @@ function Root(){
       return
     }
 
-    if(target.tagName==='SELECT'&&target.showPicker){
+    if(target.tagName==='SELECT'){
       try{
-        target.showPicker()
-        return
+        if(target.showPicker){
+          target.showPicker()
+          return
+        }
       }catch{}
-    }
 
-    if(target.matches('input[type="text"],input[type="search"],input[type="email"],input[type="number"],textarea')){
       target.focus()
+      target.click()
       return
     }
 
+    if(target.matches('input[type="text"],input[type="search"],input[type="email"],input[type="number"],input[type="password"],textarea')){
+      target.focus()
+      toast(t('Campo listo para escribir','Field ready for typing'))
+      return
+    }
+
+    target.focus({preventScroll:true})
     target.click()
   }
 
@@ -215,10 +210,6 @@ function Root(){
       if(action==='previous'){
         if(modeRef.current)moveCursor(-1)
         else changePage(-1)
-      }
-
-      if(action==='select'){
-        if(modeRef.current)selectCursor()
       }
 
       if(action==='confirm'){
