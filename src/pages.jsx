@@ -1,4 +1,3 @@
-
 import {useEffect,useRef,useState} from 'react'
 import {Upload,Copy,Download,Trash2,Eraser,ScanText,Sparkles,Camera} from 'lucide-react'
 import {useApp,db,thumb,status,onStatus,loadTask,loadOcr,inventory,verify,wipeData,clsId} from './lib'
@@ -10,7 +9,7 @@ export const Names={objects:'Vision AI',ocr:'Image Scanner',gestures:'Gesture AI
 export function Home({tools,history}){
   const {t,cfg}=useApp()
   return <>
-    <div className="hero"><div><h1>LENS AI</h1><p>{t('Tu laboratorio de visión artificial. Las imágenes se procesan en este dispositivo.','Your computer vision lab. Images are processed on this device.')}</p>
+    <div className="hero"><div><h1>LENS AI</h1><p className="creator">creada por mi queridísimo Erick ❤️</p><p>{t('Tu laboratorio de visión artificial. Las imágenes se procesan en este dispositivo.','Your computer vision lab. Images are processed on this device.')}</p>
       <a className="btn primary" href="#vision"><Camera/>{t('Abrir cámara','Open camera')}</a></div><div className="lens" aria-hidden="true"><i/></div></div>
     <div className="grid">{tools.map(([id,name,Icon,desc])=><a key={id} className="card" href={'#'+id}><Icon/><h3>{name}</h3><p>{desc}</p></a>)}</div>
     <h2>{t('Análisis realizados','Analyses run')}: {history.length}</h2>
@@ -208,7 +207,7 @@ export function Settings({setCfg,refresh,history}){
   const chk=(k,label)=><label className="item">{label}<input type="checkbox" checked={cfg[k]} onChange={e=>setCfg({...cfg,[k]:e.target.checked})}/></label>
   const wipe=async()=>{if(!confirm(t('¿Borrar el historial y los modelos de LENS AI? Las preferencias se conservan.','Delete LENS AI history and models? Preferences are kept.')))return;try{await wipeData();await refresh();await measure();toast(t('Datos borrados','Data deleted'))}catch{toast(t('No se pudo borrar todo.','Could not delete everything.'))}}
   const strip=async()=>{if(!confirm(t('¿Quitar las miniaturas guardadas? El texto se conserva.','Remove saved thumbnails? Text is kept.')))return;try{for(const h of history)if(h.image)await db.put({...h,image:null});await refresh();await measure()}catch{toast(t('No se pudo completar.','Could not finish.'))}}
-  return <>{sel('theme',t('Tema','Theme'),[['dark',t('Oscuro','Dark')],['light',t('Claro','Light')]])}{sel('lang',t('Idioma','Language'),[['es','Español'],['en','English']])}{sel('quality',t('Calidad de análisis','Analysis quality'),[['fast',t('Rápida','Fast')],['high',t('Alta (modelo de unos 90 MB)','High (about 90 MB model)')]])}
+  return <>{sel('theme',t('Tema','Theme'),[['dark',t('Oscuro','Dark')],['light',t('Claro','Light')]])}{sel('lang',t('Idioma','Language'),[['es','Español'],['en','English']])}{sel('quality',t('Calidad de análisis','Analysis quality'),[['fast',t('Rápida','Fast')],['high',t('Alta (modelo de unos 90 MB)','High (about 90 MB)')]])}
     {chk('anim',t('Animaciones','Animations'))}{chk('thumbs',t('Guardar miniaturas en el historial','Save thumbnails in history'))}
     <p>{t('Almacenamiento usado','Storage used')}: {use||'—'}</p><p className="muted">{history.length} {t('registros en el historial','history records')}</p><div className="row">{history.some(h=>h.image)&&<button onClick={strip}><Eraser/>{t('Quitar miniaturas','Remove thumbnails')}</button>}<button onClick={wipe}><Trash2/>{t('Borrar datos locales','Delete local data')}</button></div>
     <h2>{t('Privacidad','Privacy')}</h2><p className="muted">{t('Tus fotos y vídeos no se suben a ningún servidor. La primera vez se descargan modelos y librerías desde jsDelivr, Google Storage y Hugging Face. Las miniaturas solo se guardan si activas la opción. El texto de los resultados se guarda en este navegador.','Your photos and videos are not uploaded. Models and libraries are downloaded from jsDelivr, Google Storage and Hugging Face on first use. Thumbnails are stored only if enabled. Result text is stored in this browser.')}</p>
