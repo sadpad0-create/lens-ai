@@ -51,6 +51,7 @@ export default function Live({kind}){
   const paused=useRef(false)
   const alive=useRef(true)
   const session=useRef(0)
+  const lastUiUpdate=useRef(0)
 
   const handsFreeRef=useRef(false)
   const handsPausedRef=useRef(false)
@@ -68,6 +69,15 @@ export default function Live({kind}){
   const [handsFree,setHandsFree]=useState(false)
   const [handsPaused,setHandsPaused]=useState(false)
 
+  const updateResults=items=>{
+    const now=performance.now()
+
+    if(now-lastUiUpdate.current>=100){
+      lastUiUpdate.current=now
+      setRes(items)
+    }
+  }
+
   const release=()=>{
     session.current++
     clearTimeout(timer.current)
@@ -84,6 +94,7 @@ export default function Live({kind}){
     candidateCount.current=0
     armedRef.current=true
     neutralCount.current=0
+    lastUiUpdate.current=0
     setHandsFree(false)
     setHandsPaused(false)
     setPaused(false)
@@ -219,6 +230,7 @@ export default function Live({kind}){
     candidateCount.current=0
     armedRef.current=true
     neutralCount.current=0
+    lastUiUpdate.current=0
 
     try{
       if(!navigator.mediaDevices)throw {name:'Insecure'}
@@ -315,19 +327,22 @@ export default function Live({kind}){
         const {task,HAND}=model.current
 
         if(kind==='objects'){
-          setRes(task.detectForVideo(v,began).detections.map(d=>{
+          const detections=task.detectForVideo(v,began).detections
+          const items=[]
+
+          for(const d of detections){
             const {originX:x,originY:y,width:w,height:h}=d.boundingBox
             const {categoryName,score}=d.categories[0]
-
             const name=translateLabel(categoryName)
-
-            console.log('ETIQUETA:',categoryName,'TRADUCIDA:',name)
 
             g.strokeRect(x,y,w,h)
             g.fillText(`${name} ${Math.round(score*100)}%`,x+4,Math.max(y-6,16*s))
 
-            return {name,score}
-          }))
+            items.push({name,score})
+          }
+
+          updateResults(items)
+
         }else{
           const r=task.recognizeForVideo(v,began)
 
@@ -354,16 +369,22 @@ export default function Live({kind}){
 
           handleGesture(detectedName,detectedScore)
 
-          setRes(r.landmarks.map((p,i)=>{
-            const isPinch=pinching&&i===0
-            const n=isPinch?GESTURES.Pinch:GESTURES[r.gestures?.[i]?.[0]?.categoryName]
+          const now=performance.now()
 
-            return {
-              name:n?`${n[2]} ${t(n[0],n[1])}`:t('Sin gesto reconocido','No gesture recognized'),
-              score:isPinch?0.98:r.gestures?.[i]?.[0]?.score||0,
-              hand:translateHand(r.handedness[i]?.[0].categoryName,cfg.lang)
-            }
-          }))
+          if(now-lastUiUpdate.current>=100){
+            const items=r.landmarks.map((p,i)=>{
+              const isPinch=pinching&&i===0
+              const n=isPinch?GESTURES.Pinch:GESTURES[r.gestures?.[i]?.[0]?.categoryName]
+
+              return {
+                name:n?`${n[2]} ${t(n[0],n[1])}`:t('Sin gesto reconocido','No gesture recognized'),
+                score:isPinch?0.98:r.gestures?.[i]?.[0]?.score||0,
+                hand:translateHand(r.handedness[i]?.[0].categoryName,cfg.lang)
+              }
+            })
+
+            updateResults(items)
+          }
         }
 
         if(!verified){
