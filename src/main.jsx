@@ -1,4 +1,5 @@
-import {useEffect,useRef,useState} from 'react'
+
+import {useEffect,useRef,useState,useMemo,useCallback} from 'react'
 import {createRoot} from 'react-dom/client'
 import {House,ScanEye,ScanText,Hand,Image,FlaskConical,History as Hist,Settings as Cog} from 'lucide-react'
 import {App,db} from './lib'
@@ -24,12 +25,15 @@ function Root(){
   const navRef=useRef(null)
   const audioRef=useRef(null)
 
-  const t=(es,en)=>cfg.lang==='en'?en:es
+  const t=useCallback((es,en)=>cfg.lang==='en'?en:es,[cfg.lang])
   const toast=setMsg
-  const refresh=()=>db.all().then(setHistory).catch(()=>toast(t('No se pudo abrir el almacenamiento.','Storage unavailable.')))
 
-  // SONIDOS PREMIUM - OPTIMIZADOS PARA ANDROID
-  const unlockAudio=async()=>{
+  const refresh=useCallback(
+    ()=>db.all().then(setHistory).catch(()=>toast(t('No se pudo abrir el almacenamiento.','Storage unavailable.'))),
+    [t]
+  )
+
+  const unlockAudio=useCallback(async()=>{
     try{
       if(!audioRef.current){
         const AudioContextClass=window.AudioContext||window.webkitAudioContext
@@ -41,9 +45,9 @@ function Root(){
         await audioRef.current.resume()
       }
     }catch{}
-  }
+  },[])
 
-  const playSound=(kind='tap')=>{
+  const playSound=useCallback((kind='tap')=>{
     const ctx=audioRef.current
     if(!ctx)return
 
@@ -78,9 +82,9 @@ function Root(){
         osc.stop(start+.23)
       })
     }catch{}
-  }
+  },[])
 
-  const save=async(type,text,image)=>{
+  const save=useCallback(async(type,text,image)=>{
     try{
       await db.put({id:Date.now(),type,text,image})
       await refresh()
@@ -89,22 +93,22 @@ function Root(){
     }catch{
       toast(t('No se pudo guardar.','Could not save.'))
     }
-  }
+  },[refresh,t,playSound])
 
-  const tools=[
+  const tools=useMemo(()=>[
     ['vision','Vision AI',ScanEye,t('Detecta objetos en vivo','Live object detection')],
     ['scanner','Image Scanner',ScanText,t('Extrae texto de fotos','Extract text from photos')],
     ['gestures','Gesture AI',Hand,t('Reconoce manos y gestos','Hand and gesture recognition')],
     ['analyzer','Image Analyzer',Image,t('Clasifica imágenes','Classify images')],
     ['lab','AI Lab',FlaskConical,t('Modelos y su estado','Models and status')]
-  ]
+  ],[t])
 
-  const nav=[
+  const nav=useMemo(()=>[
     ['home',t('Inicio','Home'),House],
     ...tools,
     ['history',t('Historial','History'),Hist],
     ['settings',t('Ajustes','Settings'),Cog]
-  ]
+  ],[tools,t])
 
   const clearCursor=()=>{
     if(cursor.current){
@@ -317,9 +321,11 @@ function Root(){
       removeEventListener('lens-gesture-action',gesture)
       clearCursor()
     }
-  },[])
+  },[t,refresh,unlockAudio,playSound])
 
-  const view={
+  const id=page==='gestures'?'gestures':page==='vision'||page==='scanner'||page==='analyzer'||page==='lab'||page==='history'||page==='settings'?page:'home'
+
+  const view=useMemo(()=>({
     home:<Home tools={tools} history={history}/>,
     vision:<Live key="o" kind="objects"/>,
     scanner:<Scanner/>,
@@ -327,11 +333,8 @@ function Root(){
     lab:<Lab/>,
     history:<History history={history} refresh={refresh}/>,
     settings:<Settings setCfg={setCfg} refresh={refresh} history={history}/>
-  }
+  }),[tools,history,refresh])
 
-  const id=page==='gestures'?'gestures':view[page]?page:'home'
-
-  // POSICIÓN DE LA BURBUJA
   useEffect(()=>{
     const updateBubble=()=>{
       const navElement=navRef.current
@@ -359,7 +362,12 @@ function Root(){
     }
   },[id])
 
-  return <App.Provider value={{t,cfg,toast,save,online}}>
+  const contextValue=useMemo(
+    ()=>({t,cfg,toast,save,online}),
+    [t,cfg,toast,save,online]
+  )
+
+  return <App.Provider value={contextValue}>
 
     <style>{`
       .gesture-cursor{
