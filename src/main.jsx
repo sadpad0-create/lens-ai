@@ -33,7 +33,7 @@ function Root(){
     [t]
   )
 
-  // SONIDOS LIQUIDOS - EFECTO DE AGUA
+  // ACTIVACIÓN DEL AUDIO
   const unlockAudio=useCallback(async()=>{
     try{
       if(!audioRef.current){
@@ -48,6 +48,7 @@ function Root(){
     }catch{}
   },[])
 
+  // SONIDOS LÍQUIDOS Y MUSICALES
   const playSound=useCallback((kind='tap')=>{
     const ctx=audioRef.current
     if(!ctx)return
@@ -60,39 +61,98 @@ function Root(){
     }
 
     try{
+      const melodies={
+        tap:[
+          {f:880,at:0,d:.20,v:.045},
+          {f:1174.66,at:.045,d:.25,v:.022}
+        ],
+        page:[
+          {f:523.25,at:0,d:.30,v:.038},
+          {f:659.25,at:.10,d:.32,v:.032},
+          {f:783.99,at:.20,d:.38,v:.027}
+        ],
+        success:[
+          {f:587.33,at:0,d:.25,v:.035},
+          {f:739.99,at:.09,d:.30,v:.032},
+          {f:880,at:.18,d:.34,v:.029},
+          {f:1174.66,at:.27,d:.42,v:.022}
+        ]
+      }
+
+      const notes=melodies[kind]||melodies.tap
       const now=ctx.currentTime
-      const count=kind==='page'?2:kind==='success'?3:1
 
-      for(let i=0;i<count;i++){
-        const start=now+i*.075
+      notes.forEach(note=>{
+        const start=now+note.at
         const osc=ctx.createOscillator()
-        const gain=ctx.createGain()
+        const harmonic=ctx.createOscillator()
         const filter=ctx.createBiquadFilter()
+        const gain=ctx.createGain()
+        const harmonicGain=ctx.createGain()
+        const master=ctx.createGain()
 
-        const base=kind==='success'?580:kind==='page'?480:650
-        const freq=base-i*65
-
+        // Tono principal con caída líquida
         osc.type='sine'
-        osc.frequency.setValueAtTime(freq,start)
-        osc.frequency.exponentialRampToValueAtTime(freq*.48,start+.13)
-        osc.frequency.exponentialRampToValueAtTime(freq*.68,start+.23)
+        osc.frequency.setValueAtTime(note.f*1.18,start)
+        osc.frequency.exponentialRampToValueAtTime(
+          note.f*.78,
+          start+note.d*.65
+        )
+        osc.frequency.exponentialRampToValueAtTime(
+          note.f*.88,
+          start+note.d
+        )
+
+        // Armónico suave para dar brillo musical
+        harmonic.type='sine'
+        harmonic.frequency.setValueAtTime(note.f*2.02,start)
+        harmonic.frequency.exponentialRampToValueAtTime(
+          note.f*1.65,
+          start+note.d
+        )
 
         filter.type='lowpass'
-        filter.frequency.setValueAtTime(1500,start)
-        filter.frequency.exponentialRampToValueAtTime(650,start+.23)
-        filter.Q.value=.7
+        filter.frequency.setValueAtTime(2600,start)
+        filter.frequency.exponentialRampToValueAtTime(
+          950,
+          start+note.d
+        )
+        filter.Q.value=.65
 
         gain.gain.setValueAtTime(.0001,start)
-        gain.gain.exponentialRampToValueAtTime(.075,start+.025)
-        gain.gain.exponentialRampToValueAtTime(.0001,start+.25)
+        gain.gain.exponentialRampToValueAtTime(
+          note.v,
+          start+.018
+        )
+        gain.gain.exponentialRampToValueAtTime(
+          .0001,
+          start+note.d
+        )
 
-        osc.connect(filter)
-        filter.connect(gain)
-        gain.connect(ctx.destination)
+        harmonicGain.gain.setValueAtTime(.0001,start)
+        harmonicGain.gain.exponentialRampToValueAtTime(
+          note.v*.16,
+          start+.025
+        )
+        harmonicGain.gain.exponentialRampToValueAtTime(
+          .0001,
+          start+note.d*.75
+        )
+
+        master.gain.value=.8
+
+        osc.connect(gain)
+        harmonic.connect(harmonicGain)
+        gain.connect(filter)
+        harmonicGain.connect(filter)
+        filter.connect(master)
+        master.connect(ctx.destination)
 
         osc.start(start)
-        osc.stop(start+.26)
-      }
+        harmonic.start(start)
+        osc.stop(start+note.d+.02)
+        harmonic.stop(start+note.d+.02)
+      })
     }catch{}
   },[])
 
