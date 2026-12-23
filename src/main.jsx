@@ -147,9 +147,8 @@ function Root(){
     const next=ids[index]
     selected.current=next
 
-    const name=nav.find(x=>x[0]===next)?.[1]||next
-
-    toast(t('Ventana: ','Page: ')+name)
+    clearCursor()
+    toast(t('Ventana: ','Page: ')+(nav.find(x=>x[0]===next)?.[1]||next))
     location.hash=next
   }
 
@@ -217,11 +216,11 @@ function Root(){
       }
 
       if(action==='select'){
-        selectCursor()
+        if(modeRef.current)selectCursor()
       }
 
-      if(action==='confirm'||action==='open'){
-        confirmCursor()
+      if(action==='confirm'){
+        if(modeRef.current)confirmCursor()
       }
 
       if(action==='home'){
@@ -281,6 +280,7 @@ function Root(){
         box-shadow:0 0 0 5px #55e7ff35,0 0 22px #55e7ff90 !important;
         position:relative;
         z-index:5;
+        transition:outline .12s,box-shadow .12s;
       }
     `}</style>
 
@@ -365,8 +365,6 @@ function Root(){
         <Live kind="gestures"/>
       </div>
     </main>
-
-    {kind!=='objects'&&null}
 
     {id==='gestures'&&
       <div className="muted" style={{textAlign:'center',padding:'4px 12px'}}>
