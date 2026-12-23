@@ -1,7 +1,9 @@
+
 import {useEffect,useRef,useState} from 'react'
 import {Upload,Copy,Download,Trash2,Eraser,ScanText,Sparkles,Camera} from 'lucide-react'
 import {useApp,db,thumb,status,onStatus,loadTask,loadOcr,inventory,verify,wipeData,clsId} from './lib'
 import {Bars} from './camera'
+import {translateLabel} from './labels'
 
 const date=(d,l)=>new Date(d).toLocaleString(l)
 export const Names={objects:'Vision AI',ocr:'Image Scanner',gestures:'Gesture AI',classifier:'Image Analyzer'}
@@ -112,7 +114,7 @@ export function Analyzer(){
         const vertical=y<h/3?'arriba':y>h*2/3?'abajo':'medio'
 
         return {
-          name:c.categoryName||'Objeto',
+          name:translateLabel(c.categoryName||'Objeto'),
           score:c.score||0,
           position:vertical+' · '+horizontal
         }
