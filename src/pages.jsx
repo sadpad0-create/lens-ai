@@ -75,46 +75,11 @@ export function Analyzer(){
   const model=useRef(null)
   const run=useRef(0)
 
-  const names={
-    person:'persona',bicycle:'bicicleta',car:'auto',
-    motorcycle:'motocicleta',airplane:'avión',bus:'autobús',
-    train:'tren',truck:'camión',boat:'barco',
-    traffic_light:'semáforo',fire_hydrant:'hidrante',
-    stop_sign:'señal de alto',bench:'banco',
-    bird:'pájaro',cat:'gato',dog:'perro',
-    horse:'caballo',sheep:'oveja',cow:'vaca',
-    elephant:'elefante',bear:'oso',zebra:'cebra',
-    giraffe:'jirafa',backpack:'mochila',umbrella:'paraguas',
-    handbag:'bolso',tie:'corbata',suitcase:'maleta',
-    frisbee:'frisbee',skis:'esquís',snowboard:'tabla de snowboard',
-    sports_ball:'pelota',kite:'cometa',baseball_bat:'bate',
-    baseball_glove:'guante de béisbol',skateboard:'patineta',
-    surfboard:'tabla de surf',tennis_racket:'raqueta',
-    bottle:'botella',wine_glass:'copa',cup:'taza',
-    fork:'tenedor',knife:'cuchillo',spoon:'cuchara',
-    bowl:'tazón',banana:'plátano',apple:'manzana',
-    sandwich:'sándwich',orange:'naranja',broccoli:'brócoli',
-    carrot:'zanahoria',hot_dog:'hot dog',pizza:'pizza',
-    donut:'dona',cake:'pastel',chair:'silla',
-    couch:'sofá',potted_plant:'planta en maceta',
-    bed:'cama',dining_table:'mesa',toilet:'inodoro',
-    tv:'televisor',laptop:'computadora portátil',
-    mouse:'ratón',remote:'control remoto',
-    keyboard:'teclado',cell_phone:'celular',
-    microwave:'microondas',oven:'horno',toaster:'tostadora',
-    sink:'lavadero',refrigerator:'refrigeradora',
-    book:'libro',clock:'reloj',vase:'jarrón',
-    scissors:'tijeras',teddy_bear:'oso de peluche',
-    hair_drier:'secador',toothbrush:'cepillo de dientes'
-  }
-
-  useEffect(()=>{
-    return ()=>{
-      run.current++
-      const p=model.current
-      model.current=null
-      p?.then(m=>m.close(),()=>{})
-    }
+  useEffect(()=>()=> {
+    run.current++
+    const p=model.current
+    model.current=null
+    p?.then(m=>m.close(),()=>{})
   },[])
 
   async function analyze(){
@@ -124,60 +89,47 @@ export function Analyzer(){
     setRes([])
 
     try{
-      if(!img.current?.complete||!img.current.naturalWidth)
-        throw new Error('image')
+      const image=cfg.thumbs?await thumb(img.current):null
 
-      model.current ||= loadTask('objects','IMAGE').catch(e=>{
+      model.current||=loadTask('objects','IMAGE').catch(e=>{
         model.current=null
         throw e
       })
 
-      const detector=await model.current
+      const m=await model.current
       if(id!==run.current)return
 
-      const output=detector.task.detect(img.current)
+      const out=m.task.detect(img.current)
 
-      const items=output.detections.map(d=>{
-        const category=d.categories?.[0]
-        const box=d.boundingBox
-        const x=box?box.originX+box.width/2:0
-        const y=box?box.originY+box.height/2:0
+      const items=(out.detections||[]).map(d=>{
+        const c=d.categories?.[0]||{}
+        const b=d.boundingBox||{}
+        const x=(b.originX||0)+(b.width||0)/2
+        const y=(b.originY||0)+(b.height||0)/2
         const w=img.current.naturalWidth
         const h=img.current.naturalHeight
 
         const horizontal=x<w/3?'izquierda':x>w*2/3?'derecha':'centro'
-        const vertical=y<h/3?'arriba':y>h*2/3?'abajo':'centro'
-        const position=vertical==='centro'
-          ?horizontal
-          :horizontal==='centro'?vertical:`${vertical} a la ${horizontal}`
-
-        const label=category?.categoryName||'Objeto'
-        const key=label.toLowerCase().replaceAll(' ','_')
-        const name=names[key]||label
+        const vertical=y<h/3?'arriba':y>h*2/3?'abajo':'medio'
 
         return {
-          name:`${name} · ${position}`,
-          score:category?.score||0
+          name:c.categoryName||'Objeto',
+          score:c.score||0,
+          position:vertical+' · '+horizontal
         }
       })
 
       if(id!==run.current)return
-
       setRes(items)
 
-      if(items.length){
-        const text=items.map(i=>
-          `${i.name}: ${(i.score*100).toFixed(1)}%`
-        ).join('\n')
-        const image=cfg.thumbs?await thumb(img.current):null
-        if(id===run.current)save('classifier',text,image)
-      }
-    }catch(e){
-      if(id===run.current)
-        setErr(t(
-          'No se pudo analizar la imagen. Comprueba tu conexión e inténtalo de nuevo.',
-          'Could not analyze the image. Check your connection and retry.'
-        ))
+      save('classifier',
+        items.map(i=>`${i.name}: ${(i.score*100).toFixed(1)}% — ${i.position}`).join('\n'),
+        image
+      )
+    }catch{
+      if(id===run.current)setErr(
+        t('No se pudo analizar. Revisa tu conexión e inténtalo de nuevo.','Analysis failed. Check your connection and retry.')
+      )
     }finally{
       if(id===run.current)setBusy(false)
     }
@@ -196,7 +148,7 @@ export function Analyzer(){
     <Notice id="objects"/>
     <div className="row">
       <button className="primary" disabled={!url||busy} onClick={analyze}>
-        <Sparkles/>{t('Analizar objetos','Analyze objects')}
+        <Sparkles/>{t('Analizar','Analyze')}
       </button>
       <button disabled={!url} onClick={()=>change(null)}>
         <Eraser/>{t('Limpiar','Clear')}
@@ -204,10 +156,7 @@ export function Analyzer(){
     </div>
     {busy&&<p><i className="spin"/> {t('Detectando objetos...','Detecting objects...')}</p>}
     {err&&<p className="error">{err}</p>}
-    <Bars items={res} empty={t(
-      'Aquí aparecerán los objetos detectados y sus posiciones.',
-      'Detected objects and their positions will appear here.'
-    )}/>
+    <Bars items={res} empty={t('Aquí aparecerán los objetos detectados y sus resultados.','Detected objects and results will appear here.')}/>
   </>
 }
 
