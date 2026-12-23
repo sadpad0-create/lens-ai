@@ -1,3 +1,4 @@
+
 import {useEffect,useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import {House,ScanEye,ScanText,Hand,Image,FlaskConical,History as Hist,Settings as Cog} from 'lucide-react'
@@ -39,7 +40,14 @@ function Root(){
   const view={home:<Home tools={tools} history={history}/>,vision:<Live key="o" kind="objects"/>,gestures:<Live key="g" kind="gestures"/>,scanner:<Scanner/>,analyzer:<Analyzer/>,lab:<Lab/>,history:<History history={history} refresh={refresh}/>,settings:<Settings setCfg={setCfg} refresh={refresh} history={history}/>}
   const id=view[page]?page:'home'
   return <App.Provider value={{t,cfg,toast,save,online}}>
-    <nav>{nav.map(([k,n,I])=><a key={k} href={'#'+k} aria-current={k===id?'page':undefined}><I/><span>{n}</span></a>)}</nav>
+    <nav className="bottom-nav">
+      {nav.map(([k,n,I])=>(
+        <a key={k} href={'#'+k} aria-current={k===id?'page':undefined}>
+          <I/>
+          <span>{n}</span>
+        </a>
+      ))}
+    </nav>
     <main key={id}>{id!=='home'&&<h1>{nav.find(n=>n[0]===id)[1]}</h1>}{!online&&<p className="error" role="status">{t('Sin conexión','Offline')}</p>}{{vision:'objects',gestures:'gestures',analyzer:'classifier:'+cfg.quality}[id]&&<Notice id={{vision:'objects',gestures:'gestures',analyzer:'classifier:'+cfg.quality}[id]}/>}{view[id]}</main>
     {msg&&<div className="toast" role="status">{msg}</div>}
   </App.Provider>
