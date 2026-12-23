@@ -158,12 +158,13 @@ export default function Live({kind}){
     const actions={
       Pointing_Up:'next',
       Victory:'previous',
-      ILoveYou:'open',
+      ILoveYou:'select',
       Thumb_Up:'confirm',
       Thumb_Down:'home'
     }
 
     const action=actions[name]
+
     if(action){
       dispatchEvent(new CustomEvent('lens-gesture-action',{detail:action}))
     }
