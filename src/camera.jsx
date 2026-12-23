@@ -131,6 +131,7 @@ export default function Live({kind}){
     )
   }
 
+  // Pellizco inmediato; los demás gestos conservan su doble detección.
   const handleGesture=(name,score)=>{
     if(!handsFreeRef.current)return
 
@@ -148,6 +149,19 @@ export default function Live({kind}){
     neutralCount.current=0
 
     if(!armedRef.current)return
+
+    if(name==='Pinch'){
+      armedRef.current=false
+      candidateRef.current=''
+      candidateCount.current=0
+
+      if(!handsPausedRef.current){
+        dispatchEvent(new CustomEvent('lens-gesture-action',{
+          detail:'mode-toggle'
+        }))
+      }
+      return
+    }
 
     if(candidateRef.current!==name){
       candidateRef.current=name
@@ -180,7 +194,6 @@ export default function Live({kind}){
     const actions={
       Pointing_Up:'next',
       Victory:'previous',
-      Pinch:'mode-toggle',
       ILoveYou:'select',
       Thumb_Up:'confirm',
       Thumb_Down:'home'
