@@ -812,3 +812,19 @@ nav.bottom-nav a *{
     filter:none!important;
   }
 }
+.page-transition{
+  animation:premiumEnter .32s ease-out both;
+  transform-origin:center top;
+  will-change:opacity,transform;
+}
+
+@keyframes premiumEnter{
+  from{
+    opacity:0;
+    transform:translate3d(0,10px,0);
+  }
+  to{
+    opacity:1;
+    transform:translate3d(0,0,0);
+  }
+}
