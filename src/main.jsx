@@ -145,7 +145,7 @@ function Root(){
     settings:<Settings setCfg={setCfg} refresh={refresh} history={history}/>
   }
 
-  const id=view[page]||page==='gestures'?'gestures':view[page]?page:'home'
+  const id=page==='gestures'?'gestures':view[page]?page:'home'
 
   return <App.Provider value={{t,cfg,toast,save,online}}>
 
