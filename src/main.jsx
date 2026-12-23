@@ -48,7 +48,7 @@ function Root(){
     }catch{}
   },[])
 
-  // SONIDOS LÍQUIDOS Y MUSICALES
+  // SONIDOS LÍQUIDOS Y MUSICALES - VOLUMEN +60%
   const playSound=useCallback((kind='tap')=>{
     const ctx=audioRef.current
     if(!ctx)return
@@ -103,7 +103,7 @@ function Root(){
           start+note.d
         )
 
-        // Armónico suave para dar brillo musical
+        // Armónico suave para dar brillo
         harmonic.type='sine'
         harmonic.frequency.setValueAtTime(note.f*2.02,start)
         harmonic.frequency.exponentialRampToValueAtTime(
@@ -119,9 +119,10 @@ function Root(){
         )
         filter.Q.value=.65
 
+        // Volumen principal aumentado un 60%
         gain.gain.setValueAtTime(.0001,start)
         gain.gain.exponentialRampToValueAtTime(
-          note.v,
+          note.v*1.6,
           start+.018
         )
         gain.gain.exponentialRampToValueAtTime(
@@ -129,9 +130,10 @@ function Root(){
           start+note.d
         )
 
+        // Armónicos aumentados un 60%
         harmonicGain.gain.setValueAtTime(.0001,start)
         harmonicGain.gain.exponentialRampToValueAtTime(
-          note.v*.16,
+          note.v*.256,
           start+.025
         )
         harmonicGain.gain.exponentialRampToValueAtTime(
