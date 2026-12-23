@@ -540,3 +540,16 @@ input{accent-color:var(--blue)}
 @supports not (backdrop-filter:blur(1px)){
   nav,.card,.item,button,.btn,.drop{background:var(--glass-strong)}
 }
+@media(max-width:760px){
+  .bottom-nav{
+    width:calc(100% - 24px)!important;
+    overflow-x:scroll!important;
+    justify-content:flex-start!important;
+    flex-wrap:nowrap!important;
+  }
+
+  .bottom-nav>a{
+    flex:0 0 105px!important;
+    min-width:105px!important;
+  }
+}
