@@ -709,3 +709,44 @@ nav:after{
 nav>*{
   flex-shrink:0;
 }
+/* LENS AI — ULTRA CLEAR GLASS */
+
+:root{
+  --glass:#10264a20!important;
+  --glass-strong:#17345a35!important;
+}
+
+nav,.card,.item,.drop,textarea,button,.btn,select{
+  backdrop-filter:blur(45px) saturate(220%)!important;
+  -webkit-backdrop-filter:blur(45px) saturate(220%)!important;
+}
+
+.card,.item{
+  background:#10294a20!important;
+  border:1px solid #d5efff35!important;
+}
+
+nav{
+  background:#10264a28!important;
+  border-color:#ffffff40!important;
+}
+
+button,.btn,select{
+  background:#ffffff0c!important;
+}
+
+textarea{
+  background:#10294a20!important;
+}
+
+:root[data-theme=light] .card,
+:root[data-theme=light] .item,
+:root[data-theme=light] nav{
+  background:#ffffff28!important;
+}
+
+:root[data-theme=light] button,
+:root[data-theme=light] .btn,
+:root[data-theme=light] select{
+  background:#ffffff25!important;
+}
