@@ -691,3 +691,7 @@ textarea{
 :root[data-theme=light] select{
   background:#ffffff45!important;
 }
+nav{
+  position:fixed!important;
+  z-index:999!important;
+}
