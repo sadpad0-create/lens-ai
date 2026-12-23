@@ -24,31 +24,23 @@ self.addEventListener('fetch',e=>{
   const r=e.request
   const u=new URL(r.url)
 
-  if(r.method!=='GET')return
+  if(r.method!=='GET'||u.origin!==location.origin)return
 
-  if(u.origin===location.origin){
-    e.respondWith((async()=>{
-      const c=await caches.open(SHELL)
-      const cached=await c.match(r,{ignoreVary:true})
+  e.respondWith((async()=>{
+    const c=await caches.open(SHELL)
 
-      if(r.mode==='navigate'){
-        try{
-          return await fetch(r)
-        }catch{
-          return await c.match('./index.html')
-        }
-      }
-
+    if(r.mode==='navigate'){
+      const cached=await c.match('./index.html')
       if(cached)return cached
 
-      try{
-        return await fetch(r)
-      }catch{
-        return new Response('Recurso no disponible sin conexión',{
-          status:503,
-          headers:{'Content-Type':'text/plain'}
-        })
-      }
-    })())
-  }
+      try{return await fetch(r)}
+      catch{return new Response('LENS AI no está disponible sin conexión.',{status:503})}
+    }
+
+    const hit=await c.match(r,{ignoreVary:true})
+    if(hit)return hit
+
+    try{return await fetch(r)}
+    catch{return new Response('',{status:503})}
+  })())
 })
