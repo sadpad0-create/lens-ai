@@ -33,6 +33,7 @@ function Root(){
     [t]
   )
 
+  // SONIDOS LÍQUIDOS - EFECTO DE AGUA
   const unlockAudio=useCallback(async()=>{
     try{
       if(!audioRef.current){
@@ -59,28 +60,39 @@ function Root(){
     }
 
     try{
-      const notes=kind==='page'?[520,780]:kind==='success'?[660,990]:[740]
       const now=ctx.currentTime
+      const count=kind==='page'?2:kind==='success'?3:1
 
-      notes.forEach((freq,i)=>{
+      for(let i=0;i<count;i++){
+        const start=now+i*.075
         const osc=ctx.createOscillator()
         const gain=ctx.createGain()
-        const start=now+i*.075
+        const filter=ctx.createBiquadFilter()
+
+        const base=kind==='success'?580:kind==='page'?480:650
+        const freq=base-i*65
 
         osc.type='sine'
         osc.frequency.setValueAtTime(freq,start)
-        osc.frequency.exponentialRampToValueAtTime(freq*1.12,start+.12)
+        osc.frequency.exponentialRampToValueAtTime(freq*.48,start+.13)
+        osc.frequency.exponentialRampToValueAtTime(freq*.68,start+.23)
+
+        filter.type='lowpass'
+        filter.frequency.setValueAtTime(1500,start)
+        filter.frequency.exponentialRampToValueAtTime(650,start+.23)
+        filter.Q.value=.7
 
         gain.gain.setValueAtTime(.0001,start)
-        gain.gain.exponentialRampToValueAtTime(.13,start+.018)
-        gain.gain.exponentialRampToValueAtTime(.0001,start+.22)
+        gain.gain.exponentialRampToValueAtTime(.075,start+.025)
+        gain.gain.exponentialRampToValueAtTime(.0001,start+.25)
 
-        osc.connect(gain)
+        osc.connect(filter)
+        filter.connect(gain)
         gain.connect(ctx.destination)
 
         osc.start(start)
-        osc.stop(start+.23)
-      })
+        osc.stop(start+.26)
+      }
     }catch{}
   },[])
 
@@ -236,10 +248,13 @@ function Root(){
   },[msg])
 
   useEffect(()=>{
+    // SONIDO PARA TODOS LOS BOTONES Y ELEMENTOS INTERACTIVOS
     const uiSound=e=>{
-      const target=e.target.closest?.('button,.btn,[role="button"]')
+      const target=e.target.closest?.(
+        'button,.btn,[role="button"],nav.bottom-nav a'
+      )
 
-      if(!target||target.disabled||target.closest('nav.bottom-nav'))return
+      if(!target||target.disabled||target.getAttribute('aria-disabled')==='true')return
 
       unlockAudio().then(()=>playSound('tap'))
     }
