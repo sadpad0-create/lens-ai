@@ -47,30 +47,32 @@ body{
 body:before{
   content:"";
   position:fixed;
-  inset:-25%;
+  inset:-35%;
   z-index:-1;
   pointer-events:none;
-  opacity:.42;
-  filter:blur(55px);
+  opacity:.75;
+  filter:blur(48px);
   background:
-    radial-gradient(ellipse at 25% 35%,#aeb8c72b,transparent 28%),
-    radial-gradient(ellipse at 70% 65%,#8c9bab30,transparent 32%),
-    radial-gradient(ellipse at 50% 15%,#d0d6df18,transparent 25%);
-  animation:smokeFlow 24s ease-in-out infinite alternate;
+    radial-gradient(ellipse at 20% 35%,#c1cbd955,transparent 32%),
+    radial-gradient(ellipse at 75% 60%,#aab6c855,transparent 35%),
+    radial-gradient(ellipse at 50% 15%,#d5dce044,transparent 30%),
+    radial-gradient(ellipse at 35% 85%,#8999ad44,transparent 32%);
+  animation:smokeFlow 10s ease-in-out infinite alternate;
 }
 
 body:after{
   content:"";
   position:fixed;
-  inset:-30%;
+  inset:-40%;
   z-index:-1;
   pointer-events:none;
-  opacity:.25;
-  filter:blur(75px);
+  opacity:.55;
+  filter:blur(65px);
   background:
-    radial-gradient(ellipse at 70% 30%,#9ba8b92b,transparent 30%),
-    radial-gradient(ellipse at 30% 75%,#b8c1ce20,transparent 35%);
-  animation:smokeFlow2 32s ease-in-out infinite alternate;
+    radial-gradient(ellipse at 70% 25%,#c2cbd955,transparent 35%),
+    radial-gradient(ellipse at 25% 70%,#9eacbd55,transparent 35%),
+    radial-gradient(ellipse at 85% 85%,#d0d6df33,transparent 30%);
+  animation:smokeFlow2 14s ease-in-out infinite alternate;
 }
 
 h1,h2,h3,.stats b{
@@ -458,15 +460,15 @@ input{accent-color:var(--blue)}
 @keyframes turn{to{transform:rotate(1turn)}}
 
 @keyframes smokeFlow{
-  0%{transform:translate(-3%,2%) scale(1)}
-  50%{transform:translate(3%,-2%) scale(1.08)}
-  100%{transform:translate(-2%,-4%) scale(1.03)}
+  0%{transform:translate(-9%,5%) scale(.95) rotate(0deg)}
+  50%{transform:translate(7%,-6%) scale(1.12) rotate(8deg)}
+  100%{transform:translate(-5%,-9%) scale(1.05) rotate(-6deg)}
 }
 
 @keyframes smokeFlow2{
-  0%{transform:translate(3%,-2%) scale(1.05)}
-  50%{transform:translate(-3%,3%) scale(1)}
-  100%{transform:translate(2%,1%) scale(1.1)}
+  0%{transform:translate(8%,-7%) scale(1.1) rotate(-8deg)}
+  50%{transform:translate(-8%,8%) scale(.95) rotate(6deg)}
+  100%{transform:translate(9%,3%) scale(1.15) rotate(-4deg)}
 }
 
 [data-anim=false] *{
