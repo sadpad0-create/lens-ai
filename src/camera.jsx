@@ -1,6 +1,6 @@
 
 import {useEffect,useRef,useState} from 'react'
-import {Camera,Pause,Play,Square,SwitchCamera,Save} from 'lucide-react'
+import {Camera,Pause,Play,Square,SwitchCamera,Save,Hand} from 'lucide-react'
 import {useApp,loadTask,thumb,setStatus} from './lib'
 import {translateLabel} from './labels'
 
@@ -21,7 +21,23 @@ const translateHand=(name,lang)=>{
 
 export default function Live({kind}){
   const {t,cfg,toast,save}=useApp()
-  const video=useRef(),canvas=useRef(),stream=useRef(),model=useRef(),timer=useRef(),loading=useRef(),paused=useRef(false),alive=useRef(true),session=useRef(0)
+
+  const video=useRef()
+  const canvas=useRef()
+  const stream=useRef()
+  const model=useRef()
+  const timer=useRef()
+  const loading=useRef()
+  const paused=useRef(false)
+  const alive=useRef(true)
+  const session=useRef(0)
+
+  const handsFreeRef=useRef(false)
+  const handsPausedRef=useRef(false)
+  const candidateRef=useRef('')
+  const candidateCount=useRef(0)
+  const armedRef=useRef(true)
+  const neutralCount=useRef(0)
 
   const [state,setState]=useState('off')
   const [isPaused,setPaused]=useState(false)
@@ -29,6 +45,8 @@ export default function Live({kind}){
   const [err,setErr]=useState('')
   const [cams,setCams]=useState([])
   const [perm,setPerm]=useState('prompt')
+  const [handsFree,setHandsFree]=useState(false)
+  const [handsPaused,setHandsPaused]=useState(false)
 
   const release=()=>{
     session.current++
@@ -39,6 +57,16 @@ export default function Live({kind}){
 
   const stop=()=>{
     release()
+    paused.current=false
+    handsFreeRef.current=false
+    handsPausedRef.current=false
+    candidateRef.current=''
+    candidateCount.current=0
+    armedRef.current=true
+    neutralCount.current=0
+    setHandsFree(false)
+    setHandsPaused(false)
+    setPaused(false)
     setState('off')
     setRes([])
     canvas.current?.getContext('2d')?.clearRect(0,0,canvas.current.width,canvas.current.height)
@@ -46,6 +74,7 @@ export default function Live({kind}){
 
   const toggle=()=>{
     if(!stream.current||!model.current)return
+
     paused.current=!paused.current
     setPaused(paused.current)
 
@@ -63,6 +92,83 @@ export default function Live({kind}){
     p?.then(m=>m.close(),()=>{})
   }
 
+  const toggleHandsFree=()=>{
+    const next=!handsFreeRef.current
+    handsFreeRef.current=next
+    handsPausedRef.current=false
+    candidateRef.current=''
+    candidateCount.current=0
+    armedRef.current=true
+    neutralCount.current=0
+    setHandsFree(next)
+    setHandsPaused(false)
+
+    toast(next
+      ?t('Modo manos libres activado','Hands-free mode enabled')
+      :t('Modo manos libres desactivado','Hands-free mode disabled')
+    )
+  }
+
+  const handleGesture=(name,score)=>{
+    if(!handsFreeRef.current)return
+
+    if(!name||name==='None'||score<0.70){
+      neutralCount.current++
+      candidateRef.current=''
+      candidateCount.current=0
+
+      if(neutralCount.current>=4){
+        armedRef.current=true
+      }
+      return
+    }
+
+    neutralCount.current=0
+
+    if(!armedRef.current)return
+
+    if(candidateRef.current!==name){
+      candidateRef.current=name
+      candidateCount.current=1
+      return
+    }
+
+    candidateCount.current++
+
+    if(candidateCount.current<2)return
+
+    armedRef.current=false
+    candidateRef.current=''
+    candidateCount.current=0
+
+    if(name==='Closed_Fist'){
+      const next=!handsPausedRef.current
+      handsPausedRef.current=next
+      setHandsPaused(next)
+
+      toast(next
+        ?t('Acciones manos libres pausadas','Hands-free actions paused')
+        :t('Acciones manos libres reanudadas','Hands-free actions resumed')
+      )
+      return
+    }
+
+    if(handsPausedRef.current)return
+
+    const actions={
+      Pointing_Up:'next',
+      Victory:'previous',
+      Open_Palm:'open',
+      Thumb_Up:'confirm',
+      Thumb_Down:'home'
+    }
+
+    const action=actions[name]
+    if(action){
+      dispatchEvent(new CustomEvent('lens-gesture-action',{detail:action}))
+    }
+  }
+
   async function start(deviceId){
     release()
     const id=session.current
@@ -70,6 +176,16 @@ export default function Live({kind}){
     setState('loading')
     paused.current=false
     setPaused(false)
+
+    handsFreeRef.current=false
+    handsPausedRef.current=false
+    setHandsFree(false)
+    setHandsPaused(false)
+
+    candidateRef.current=''
+    candidateCount.current=0
+    armedRef.current=true
+    neutralCount.current=0
 
     try{
       if(!navigator.mediaDevices)throw {name:'Insecure'}
@@ -171,8 +287,9 @@ export default function Live({kind}){
             const {categoryName,score}=d.categories[0]
 
             const name=translateLabel(categoryName)
-            
-console.log('ETIQUETA:', categoryName, 'TRADUCIDA:', name)
+
+            console.log('ETIQUETA:',categoryName,'TRADUCIDA:',name)
+
             g.strokeRect(x,y,w,h)
             g.fillText(`${name} ${Math.round(score*100)}%`,x+4,Math.max(y-6,16*s))
 
@@ -195,6 +312,14 @@ console.log('ETIQUETA:', categoryName, 'TRADUCIDA:', name)
               g.fill()
             })
           })
+
+          const first=r.gestures?.[0]?.[0]
+
+          if(first){
+            handleGesture(first.categoryName,first.score)
+          }else{
+            handleGesture('None',0)
+          }
 
           setRes(r.gestures.map((x,i)=>{
             const n=GESTURES[x[0].categoryName]
@@ -251,6 +376,7 @@ console.log('ETIQUETA:', categoryName, 'TRADUCIDA:', name)
   },[])
 
   const next=()=>{
+    if(!cams.length)return
     const cur=stream.current.getVideoTracks()[0].getSettings().deviceId
     const i=cams.findIndex(c=>c.deviceId===cur)
     start(cams[(i+1)%cams.length].deviceId)
@@ -299,10 +425,28 @@ console.log('ETIQUETA:', categoryName, 'TRADUCIDA:', name)
         <SwitchCamera/>{t('Cambiar','Switch')}
       </button>}
 
-      <button disabled={!res.length} onClick={record}>
+      {kind!=='objects'&&<button
+        className={handsFree?'primary':''}
+        onClick={toggleHandsFree}
+      >
+        <Hand/>
+        {handsFree
+          ?t('Manos libres: ON','Hands-free: ON')
+          :t('Manos libres: OFF','Hands-free: OFF')}
+      </button>}
+
+      {kind==='objects'&&<button disabled={!res.length} onClick={record}>
         <Save/>{t('Guardar','Save')}
-      </button>
+      </button>}
     </div>}
+
+    {kind!=='objects'&&handsFree&&
+      <p className="muted" role="status">
+        {handsPaused
+          ?t('⏸ Modo manos libres pausado. Haz el gesto de puño cerrado para reanudar.','⏸ Hands-free paused. Make a closed fist to resume.')
+          :t('● Modo manos libres activo. La cámara analiza tus gestos.','● Hands-free mode active. Camera is detecting gestures.')}
+      </p>
+    }
 
     <Bars items={res} empty={state==='on'?t('Nada detectado todavía.','Nothing detected yet.'):''}/>
   </>
