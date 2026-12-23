@@ -17,10 +17,12 @@ function Root(){
   const [msg,setMsg]=useState('')
   const [online,setOnline]=useState(navigator.onLine)
   const [selectMode,setSelectMode]=useState(false)
+  const [bubble,setBubble]=useState(null)
 
   const selected=useRef(location.hash.slice(1)||'home')
   const cursor=useRef(null)
   const modeRef=useRef(false)
+  const navRef=useRef(null)
 
   const t=(es,en)=>cfg.lang==='en'?en:es
   const toast=setMsg
@@ -264,6 +266,34 @@ function Root(){
 
   const id=page==='gestures'?'gestures':view[page]?page:'home'
 
+  // POSICIÓN DE LA BURBUJA
+  useEffect(()=>{
+    const updateBubble=()=>{
+      const navElement=navRef.current
+      if(!navElement)return
+
+      const active=navElement.querySelector('a[aria-current]')
+      if(!active)return
+
+      setBubble({
+        x:active.offsetLeft,
+        y:active.offsetTop,
+        w:active.offsetWidth,
+        h:active.offsetHeight
+      })
+    }
+
+    updateBubble()
+
+    const timer=setTimeout(updateBubble,100)
+    window.addEventListener('resize',updateBubble)
+
+    return()=>{
+      clearTimeout(timer)
+      window.removeEventListener('resize',updateBubble)
+    }
+  },[id])
+
   return <App.Provider value={{t,cfg,toast,save,online}}>
 
     <style>{`
@@ -278,6 +308,7 @@ function Root(){
     `}</style>
 
     <nav
+      ref={navRef}
       className="bottom-nav"
       style={{
         position:'fixed',
@@ -309,6 +340,29 @@ function Root(){
         boxShadow:'inset 0 1px 2px #ffffff45,0 0 22px #168bff35,0 12px 40px #0006'
       }}
     >
+
+      {bubble&&
+        <div
+          style={{
+            position:'absolute',
+            left:0,
+            top:0,
+            width:bubble.w,
+            height:bubble.h,
+            transform:`translate3d(${bubble.x}px,${bubble.y}px,0)`,
+            borderRadius:19,
+            pointerEvents:'none',
+            zIndex:0,
+            background:'linear-gradient(135deg,#ffffff45,#8bdfff35,#ffffff15)',
+            border:'1px solid #ffffff85',
+            boxShadow:'0 0 18px #55dfff55,inset 0 1px 5px #ffffff90',
+            backdropFilter:'blur(18px)',
+            WebkitBackdropFilter:'blur(18px)',
+            transition:'transform .65s cubic-bezier(.22,1,.36,1),width .4s,height .4s'
+          }}
+        />
+      }
+
       {nav.map(([k,n,I])=>(
         <a
           key={k}
@@ -316,6 +370,7 @@ function Root(){
           aria-current={k===id?'page':undefined}
           style={{
             position:'relative',
+            zIndex:1,
             flex:'0 0 105px',
             minWidth:105,
             maxWidth:105,
@@ -333,7 +388,7 @@ function Root(){
             fontSize:10,
             lineHeight:1.2,
             whiteSpace:'nowrap',
-            background:k===id?'#55dfff25':'transparent',
+            background:'transparent',
             color:k===id?'#69e5ff':'inherit'
           }}
         >
