@@ -1,6 +1,8 @@
+
 import {useEffect,useRef,useState} from 'react'
 import {Camera,Pause,Play,Square,SwitchCamera,Save} from 'lucide-react'
 import {useApp,loadTask,thumb,setStatus} from './lib'
+import {translateLabel} from './labels'
 
 const GESTURES={Closed_Fist:['Puño cerrado','Closed fist','✊'],Open_Palm:['Mano abierta','Open palm','✋'],Pointing_Up:['Señalando arriba','Pointing up','☝️'],Thumb_Down:['Pulgar abajo','Thumb down','👎'],Thumb_Up:['Pulgar arriba','Thumb up','👍'],Victory:['Victoria','Victory','✌️'],ILoveYou:['Te quiero','I love you','🤟']}
 
@@ -50,8 +52,11 @@ export default function Live({kind}){
       const {task,HAND}=model.current
       if(kind==='objects'){
         setRes(task.detectForVideo(v,began).detections.map(d=>{
-          const {originX:x,originY:y,width:w,height:h}=d.boundingBox,{categoryName:name,score}=d.categories[0]
-          g.strokeRect(x,y,w,h);g.fillText(`${name} ${Math.round(score*100)}%`,x+4,Math.max(y-6,16*s))
+          const {originX:x,originY:y,width:w,height:h}=d.boundingBox
+          const {categoryName,score}=d.categories[0]
+          const name=translateLabel(categoryName)
+          g.strokeRect(x,y,w,h)
+          g.fillText(`${name} ${Math.round(score*100)}%`,x+4,Math.max(y-6,16*s))
           return {name,score}
         }))
       }else{
