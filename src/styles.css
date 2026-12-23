@@ -1,9 +1,10 @@
+
 :root{
   --bg:#050914;
   --fg:#edf5ff;
   --mut:#91a5c5;
-  --glass:#10264a20;
-  --glass-strong:#17345a35;
+  --glass:#10264a12;
+  --glass-strong:#17345a25;
   --line:#b9dcff40;
   --blue:#397bff;
   --cyan:#55e7ff;
@@ -15,8 +16,8 @@
   --bg:#edf3fc;
   --fg:#10203b;
   --mut:#60718d;
-  --glass:#ffffff35;
-  --glass-strong:#ffffff65;
+  --glass:#ffffff25;
+  --glass-strong:#ffffff45;
   --line:#5579a52e;
   --blue:#3478ed;
   --cyan:#087fae;
@@ -41,15 +42,35 @@ body{
   font:400 15px/1.5 Manrope,system-ui,sans-serif;
 }
 
+/* HUMO PLOMIZO ANIMADO */
+
 body:before{
   content:"";
   position:fixed;
-  inset:0;
+  inset:-25%;
   z-index:-1;
   pointer-events:none;
+  opacity:.42;
+  filter:blur(55px);
   background:
-    radial-gradient(circle at 75% 20%,#39aaff20,transparent 25%),
-    radial-gradient(circle at 15% 75%,#00eaff18,transparent 28%);
+    radial-gradient(ellipse at 25% 35%,#aeb8c72b,transparent 28%),
+    radial-gradient(ellipse at 70% 65%,#8c9bab30,transparent 32%),
+    radial-gradient(ellipse at 50% 15%,#d0d6df18,transparent 25%);
+  animation:smokeFlow 24s ease-in-out infinite alternate;
+}
+
+body:after{
+  content:"";
+  position:fixed;
+  inset:-30%;
+  z-index:-1;
+  pointer-events:none;
+  opacity:.25;
+  filter:blur(75px);
+  background:
+    radial-gradient(ellipse at 70% 30%,#9ba8b92b,transparent 30%),
+    radial-gradient(ellipse at 30% 75%,#b8c1ce20,transparent 35%);
+  animation:smokeFlow2 32s ease-in-out infinite alternate;
 }
 
 h1,h2,h3,.stats b{
@@ -126,7 +147,7 @@ button,.btn,select{
   padding:9px 17px;
   border:1px solid var(--line);
   border-radius:15px;
-  background:#ffffff0c;
+  background:#ffffff08;
   color:inherit;
   font:600 14px Manrope,system-ui,sans-serif;
   cursor:pointer;
@@ -436,6 +457,18 @@ input{accent-color:var(--blue)}
 
 @keyframes turn{to{transform:rotate(1turn)}}
 
+@keyframes smokeFlow{
+  0%{transform:translate(-3%,2%) scale(1)}
+  50%{transform:translate(3%,-2%) scale(1.08)}
+  100%{transform:translate(-2%,-4%) scale(1.03)}
+}
+
+@keyframes smokeFlow2{
+  0%{transform:translate(3%,-2%) scale(1.05)}
+  50%{transform:translate(-3%,3%) scale(1)}
+  100%{transform:translate(2%,1%) scale(1.1)}
+}
+
 [data-anim=false] *{
   animation:none!important;
   transition:none!important;
@@ -450,13 +483,13 @@ input{accent-color:var(--blue)}
 :root[data-theme=light] .card,
 :root[data-theme=light] .item,
 :root[data-theme=light] nav{
-  background:#ffffff35!important;
+  background:#ffffff25!important;
 }
 
 :root[data-theme=light] button,
 :root[data-theme=light] .btn,
 :root[data-theme=light] select{
-  background:#ffffff25!important;
+  background:#ffffff20!important;
 }
 
 /* NAVEGACIÓN MÓVIL HORIZONTAL */
@@ -497,7 +530,7 @@ input{accent-color:var(--blue)}
 
     border:1px solid #75dfff80!important;
     border-radius:28px!important;
-    background:linear-gradient(180deg,rgba(35,85,145,.42),rgba(7,26,56,.48))!important;
+    background:linear-gradient(180deg,rgba(35,85,145,.30),rgba(7,26,56,.34))!important;
     backdrop-filter:blur(55px) saturate(240%)!important;
     -webkit-backdrop-filter:blur(55px) saturate(240%)!important;
     box-shadow:inset 0 1px 2px #ffffff45,0 0 22px #168bff35,0 12px 40px #0006!important;
@@ -580,7 +613,7 @@ input{accent-color:var(--blue)}
 .bottom-nav,
 .bottom-bar,
 .navbar-bottom{
-  background:rgba(15,30,65,.42)!important;
+  background:rgba(15,30,65,.32)!important;
   backdrop-filter:blur(55px) saturate(240%)!important;
   -webkit-backdrop-filter:blur(55px) saturate(240%)!important;
   border:1px solid rgba(255,255,255,.25)!important;
