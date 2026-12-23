@@ -16,11 +16,12 @@ function Root(){
   const [history,setHistory]=useState([])
   const [msg,setMsg]=useState('')
   const [online,setOnline]=useState(navigator.onLine)
-  const selected=useRef('home')
+  const selected=useRef(location.hash.slice(1)||'home')
 
   const t=(es,en)=>cfg.lang==='en'?en:es
   const toast=setMsg
   const refresh=()=>db.all().then(setHistory).catch(()=>toast(t('No se pudo abrir el almacenamiento.','Storage unavailable.')))
+
   const save=async(type,text,image)=>{
     try{
       await db.put({id:Date.now(),type,text,image})
@@ -45,8 +46,6 @@ function Root(){
     ['history',t('Historial','History'),Hist],
     ['settings',t('Ajustes','Settings'),Cog]
   ]
-
-  const navIds=nav.map(x=>x[0])
 
   useEffect(()=>{
     try{localStorage.setItem('lens-cfg',JSON.stringify(cfg))}catch{}
@@ -139,7 +138,6 @@ function Root(){
   const view={
     home:<Home tools={tools} history={history}/>,
     vision:<Live key="o" kind="objects"/>,
-    gestures:<Live key="g" kind="gestures"/>,
     scanner:<Scanner/>,
     analyzer:<Analyzer/>,
     lab:<Lab/>,
@@ -147,7 +145,7 @@ function Root(){
     settings:<Settings setCfg={setCfg} refresh={refresh} history={history}/>
   }
 
-  const id=view[page]?page:'home'
+  const id=view[page]||page==='gestures'?'gestures':view[page]?page:'home'
 
   return <App.Provider value={{t,cfg,toast,save,online}}>
 
@@ -217,13 +215,20 @@ function Root(){
       ))}
     </nav>
 
-    <main key={id}>
+    <main>
       {id!=='home'&&<h1>{nav.find(n=>n[0]===id)[1]}</h1>}
+
       {!online&&<p className="error" role="status">{t('Sin conexión','Offline')}</p>}
+
       {{vision:'objects',gestures:'gestures',analyzer:'classifier:'+cfg.quality}[id]&&
         <Notice id={{vision:'objects',gestures:'gestures',analyzer:'classifier:'+cfg.quality}[id]}/>
       }
+
       {view[id]}
+
+      <div style={{display:id==='gestures'?'block':'none'}}>
+        <Live kind="gestures"/>
+      </div>
     </main>
 
     {msg&&<div className="toast" role="status">{msg}</div>}
