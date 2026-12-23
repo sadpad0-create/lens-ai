@@ -91,5 +91,5 @@ export function translateLabel(name) {
     .toLowerCase()
     .replace(/_/g, ' ')
 
-  return LABELS[key] || name
+  return LABELS[key] || `Sin traducción: ${name}
 }
