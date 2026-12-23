@@ -536,3 +536,158 @@ input{
     background:var(--glass-strong);
   }
 }
+
+/* ===== LENS AI · LIQUID GLASS EXTREME ===== */
+
+:root{
+  --glass:#10264a42;
+  --glass-strong:#17345a65;
+  --line:#d9f2ff45;
+  --shadow:0 15px 45px #0003;
+}
+
+:root[data-theme=light]{
+  --glass:#ffffff38;
+  --glass-strong:#ffffff65;
+  --line:#ffffffa0;
+  --shadow:0 15px 45px #456b9920;
+}
+
+/* LUCES AMBIENTALES */
+
+body{
+  isolation:isolate;
+  background:
+    radial-gradient(ellipse at 15% 15%,#146bff45,transparent 40%),
+    radial-gradient(ellipse at 85% 35%,#00d9ff30,transparent 38%),
+    radial-gradient(ellipse at 50% 95%,#713cff25,transparent 45%),
+    var(--bg);
+}
+
+body:before{
+  content:"";
+  position:fixed;
+  inset:0;
+  z-index:-1;
+  pointer-events:none;
+  background:
+    radial-gradient(circle at 75% 20%,#39aaff20,transparent 25%),
+    radial-gradient(circle at 15% 75%,#00eaff18,transparent 28%);
+}
+
+/* CRISTAL PRINCIPAL */
+
+nav,.card,.item,.drop,textarea,button,.btn,select{
+  background:var(--glass)!important;
+  backdrop-filter:blur(35px) saturate(200%);
+  -webkit-backdrop-filter:blur(35px) saturate(200%);
+  border:1px solid var(--line);
+  box-shadow:
+    inset 0 1px 1px #ffffff45,
+    inset 0 -1px 1px #ffffff0d,
+    0 12px 35px #0002;
+}
+
+/* REFLEJO DE CRISTAL */
+
+.card,.item,.drop,nav{
+  position:relative;
+  overflow:hidden;
+}
+
+.card:after,.item:after,.drop:after,nav:after{
+  content:"";
+  position:absolute;
+  inset:0;
+  pointer-events:none;
+  border-radius:inherit;
+  background:linear-gradient(
+    135deg,
+    #ffffff25 0%,
+    transparent 28%,
+    transparent 70%,
+    #8bdfff0c 100%
+  );
+}
+
+/* TARJETAS MÁS TRANSPARENTES */
+
+.card,.item{
+  background:#10294a35!important;
+  border-color:#d5efff40;
+  box-shadow:
+    inset 0 1px 1px #ffffff35,
+    0 15px 35px #0002;
+}
+
+:root[data-theme=light] .card,
+:root[data-theme=light] .item{
+  background:#ffffff35!important;
+}
+
+/* NAVEGACIÓN FLOTANTE */
+
+nav{
+  background:#10264a48!important;
+  border-color:#ffffff45;
+}
+
+@media(max-width:760px){
+  nav{
+    background:#10264a58!important;
+    border:1px solid #ffffff65;
+    border-radius:28px;
+    box-shadow:
+      inset 0 1px 2px #ffffff55,
+      0 12px 40px #0004;
+  }
+}
+
+/* BOTONES DE CRISTAL */
+
+button,.btn,select{
+  background:#ffffff12!important;
+  border-color:#ffffff55;
+}
+
+button:hover,.btn:hover{
+  background:#55bfff30!important;
+  border-color:#8beaff;
+}
+
+.primary{
+  background:linear-gradient(120deg,#397bffbb,#00bfe0aa)!important;
+  backdrop-filter:blur(20px) saturate(180%);
+  -webkit-backdrop-filter:blur(20px) saturate(180%);
+}
+
+/* CAMPOS TRANSLÚCIDOS */
+
+textarea{
+  background:#10294a35!important;
+}
+
+:root[data-theme=light] textarea{
+  background:#ffffff45!important;
+}
+
+/* BRILLO SUTIL */
+
+.card:hover{
+  box-shadow:
+    inset 0 1px 2px #ffffff45,
+    0 0 25px #22cfff20,
+    0 15px 40px #0003;
+}
+
+/* RESPETO AL MODO CLARO */
+
+:root[data-theme=light] nav{
+  background:#ffffff65!important;
+}
+
+:root[data-theme=light] button,
+:root[data-theme=light] .btn,
+:root[data-theme=light] select{
+  background:#ffffff45!important;
+}
