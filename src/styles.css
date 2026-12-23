@@ -695,3 +695,17 @@ nav{
   position:fixed!important;
   z-index:999!important;
 }
+nav{
+  overflow:visible!important;
+  max-height:none!important;
+  height:auto!important;
+  flex-wrap:wrap!important;
+}
+
+nav:after{
+  pointer-events:none!important;
+}
+
+nav>*{
+  flex-shrink:0;
+}
