@@ -159,6 +159,8 @@ function Root(){
     setSelectMode(next)
     clearCursor()
 
+    if(next)moveCursor(1)
+
     toast(next
       ?t('Modo selección activado','Selection mode enabled')
       :t('Modo navegación activado','Navigation mode enabled')
