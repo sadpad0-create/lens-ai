@@ -171,7 +171,8 @@ export default function Live({kind}){
             const {categoryName,score}=d.categories[0]
 
             const name=translateLabel(categoryName)
-
+            
+console.log('ETIQUETA:', categoryName, 'TRADUCIDA:', name)
             g.strokeRect(x,y,w,h)
             g.fillText(`${name} ${Math.round(score*100)}%`,x+4,Math.max(y-6,16*s))
 
