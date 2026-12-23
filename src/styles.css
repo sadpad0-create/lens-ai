@@ -816,3 +816,20 @@ input{accent-color:var(--blue)}
   border-color:#64748b65;
   box-shadow:0 12px 35px #0002;
 }
+/* BARRAS DE NAVEGACIÓN MÁS TRANSPARENTES */
+
+.bottom-nav,
+.bottom-bar,
+.navbar-bottom,
+nav.bottom-nav{
+  background:rgba(20,22,28,.16)!important;
+  backdrop-filter:blur(55px) saturate(180%)!important;
+  -webkit-backdrop-filter:blur(55px) saturate(180%)!important;
+}
+
+:root[data-theme=light] .bottom-nav,
+:root[data-theme=light] .bottom-bar,
+:root[data-theme=light] .navbar-bottom,
+:root[data-theme=light] nav.bottom-nav{
+  background:rgba(245,247,251,.18)!important;
+}
