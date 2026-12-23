@@ -144,7 +144,7 @@ async function modelBytes(url){
   return new Uint8Array(await r.arrayBuffer())
 }
 
-export async function loadTask(kind,runningMode='VIDEO'){{
+export async function loadTask(kind,runningMode='VIDEO'){
   setStatus(kind,{phase:'loading',error:false})
   try{
     const v=await import('@mediapipe/tasks-vision')
