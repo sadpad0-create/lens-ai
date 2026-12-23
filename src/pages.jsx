@@ -152,7 +152,8 @@ export function Analyzer(){
           :horizontal==='centro'?vertical:`${vertical} a la ${horizontal}`
 
         const label=category?.categoryName||'Objeto'
-        const name=names[label]||label
+        const key=label.toLowerCase().replaceAll(' ','_')
+        const name=names[key]||label
 
         return {
           name:`${name} · ${position}`,
