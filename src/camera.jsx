@@ -112,7 +112,7 @@ export default function Live({kind}){
   const handleGesture=(name,score)=>{
     if(!handsFreeRef.current)return
 
-    if(!name||name==='None'||score<0.70){
+    if(!name||name==='None'||name==='Open_Palm'||score<0.70){
       neutralCount.current++
       candidateRef.current=''
       candidateCount.current=0
@@ -158,7 +158,7 @@ export default function Live({kind}){
     const actions={
       Pointing_Up:'next',
       Victory:'previous',
-      Open_Palm:'open',
+      ILoveYou:'open',
       Thumb_Up:'confirm',
       Thumb_Down:'home'
     }
