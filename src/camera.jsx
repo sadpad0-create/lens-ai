@@ -2,7 +2,7 @@
 import {useEffect,useRef,useState} from 'react'
 import {Camera,Pause,Play,Square,SwitchCamera,Save} from 'lucide-react'
 import {useApp,loadTask,thumb,setStatus} from './lib'
-import {translateLabel} from './labels.js'
+import {translateLabel} from './labels'
 
 const GESTURES={
   Closed_Fist:['Puño cerrado','Closed fist','✊'],
