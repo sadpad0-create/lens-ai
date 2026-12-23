@@ -575,3 +575,17 @@ input{accent-color:var(--blue)}
 @supports not (backdrop-filter:blur(1px)){
   nav,.card,.item,button,.btn,.drop{background:var(--glass-strong)}
 }
+/* BARRA INFERIOR - LIQUID GLASS OPACO */
+.bottom-nav,
+.bottom-bar,
+.navbar-bottom,
+nav {
+  background: rgba(15, 30, 65, 0.65) !important;
+  backdrop-filter: blur(20px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(180%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.25) !important;
+  border-radius: 28px !important;
+  box-shadow: 
+    0 8px 32px rgba(0, 0, 0, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35) !important;
+}
