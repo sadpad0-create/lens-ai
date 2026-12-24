@@ -14,7 +14,10 @@ const YOLO_URL =
   'https://huggingface.co/unileon-robotics/YOLO26-ONNX/resolve/main/yolo26n.onnx'
 
 const VLM_ID = 'HuggingFaceTB/SmolVLM-256M-Instruct'
-const MOBILE_MODEL = 'onnx-community/mobilenet_v2_1.0_224'
+
+const MOBILE_MODEL = 'Xenova/mobileclip_s0'
+const MOBILE_REVISION =
+  '504872fcd5a872468e2149579949ef521707f1aa'
 
 let detector = null
 let detectorPromise = null
@@ -90,17 +93,17 @@ async function getDescriptionModel(onProgress) {
   return descriptionPromise
 }
 
-// MobileNetV2 para Vision AI
+// MobileCLIP S0 para Vision AI
 async function getClassifier(onProgress) {
   if (classifier) return classifier
 
   if (!classifierPromise) {
     classifierPromise = pipeline(
-      'image-classification',
+      'zero-shot-image-classification',
       MOBILE_MODEL,
       {
+        revision: MOBILE_REVISION,
         device: 'wasm',
-        dtype: 'q8',
         progress_callback: onProgress
       }
     ).then(model => {
@@ -253,54 +256,84 @@ Do not invent details.
   return translateText(text)
 }
 
-// Clasificación general de Vision AI
-function detectCategory(label) {
-  const value = label.toLowerCase().replace(/_/g, ' ')
+// Opciones de identificación para MobileCLIP
+const CANDIDATES = [
+  // Plantas
+  {label: 'a plant', name: 'Planta', category: 'Planta'},
+  {label: 'a flowering plant', name: 'Planta con flores', category: 'Planta'},
+  {label: 'a tree', name: 'Árbol', category: 'Planta'},
+  {label: 'a cactus', name: 'Cactus', category: 'Planta'},
+  {label: 'a fern', name: 'Helecho', category: 'Planta'},
+  {label: 'a sunflower', name: 'Girasol', category: 'Planta'},
+  {label: 'a rose', name: 'Rosa', category: 'Planta'},
+  {label: 'an orchid', name: 'Orquídea', category: 'Planta'},
+  {label: 'a corn plant', name: 'Maíz', category: 'Planta'},
+  {label: 'a potato plant', name: 'Papa', category: 'Planta'},
+  {label: 'a quinoa plant', name: 'Quinua', category: 'Planta'},
+  {label: 'a cacao tree', name: 'Cacao', category: 'Planta'},
+  {label: 'a coffee plant', name: 'Café', category: 'Planta'},
+  {label: 'a banana plant', name: 'Plátano', category: 'Planta'},
+  {label: 'a tomato plant', name: 'Tomate', category: 'Planta'},
+  {label: 'an avocado tree', name: 'Palta', category: 'Planta'},
+  {label: 'a leaf', name: 'Hoja', category: 'Planta'},
+  {label: 'a mushroom', name: 'Hongo', category: 'Planta'},
 
-  const plantWords = [
-    'daisy', 'yellow lady', 'rose', 'sunflower',
-    'orchid', 'tulip', 'corn', 'rapeseed',
-    'acorn', 'hip', 'banana', 'lemon', 'orange',
-    'strawberry', 'pineapple', 'fig', 'jackfruit',
-    'pomegranate', 'broccoli', 'cauliflower',
-    'cucumber', 'bell pepper', 'mushroom'
-  ]
+  // Animales
+  {label: 'an animal', name: 'Animal', category: 'Animal'},
+  {label: 'a domestic cat', name: 'Gato', category: 'Animal'},
+  {label: 'a domestic dog', name: 'Perro', category: 'Animal'},
+  {label: 'a cow', name: 'Vaca', category: 'Animal'},
+  {label: 'a horse', name: 'Caballo', category: 'Animal'},
+  {label: 'a sheep', name: 'Oveja', category: 'Animal'},
+  {label: 'a goat', name: 'Cabra', category: 'Animal'},
+  {label: 'a rabbit', name: 'Conejo', category: 'Animal'},
+  {label: 'a chicken', name: 'Gallina', category: 'Animal'},
+  {label: 'a fish', name: 'Pez', category: 'Animal'},
+  {label: 'a frog', name: 'Rana', category: 'Animal'},
+  {label: 'a snake', name: 'Serpiente', category: 'Animal'},
+  {label: 'a turtle', name: 'Tortuga', category: 'Animal'},
+  {label: 'a bird', name: 'Ave', category: 'Animal'},
+  {label: 'a butterfly', name: 'Mariposa', category: 'Insecto'},
+  {label: 'a llama', name: 'Llama', category: 'Animal'},
+  {label: 'an alpaca', name: 'Alpaca', category: 'Animal'},
+  {label: 'a vicuna', name: 'Vicuña', category: 'Animal'},
+  {label: 'an Andean condor', name: 'Cóndor andino', category: 'Animal'},
+  {label: 'a spectacled bear', name: 'Oso de anteojos', category: 'Animal'},
+  {label: 'a jaguar', name: 'Jaguar', category: 'Animal'},
+  {label: 'a capybara', name: 'Ronsoco', category: 'Animal'},
+  {label: 'a toucan', name: 'Tucán', category: 'Animal'},
+  {label: 'a pink river dolphin', name: 'Delfín rosado', category: 'Animal'},
 
-  const insectWords = [
-    'bee', 'ant', 'butterfly', 'monarch',
-    'ladybug', 'grasshopper', 'cricket',
-    'cockroach', 'dragonfly', 'damselfly',
-    'mantis', 'mosquito', 'fly', 'wasp',
-    'hornet', 'beetle', 'moth', 'caterpillar'
-  ]
+  // Insectos
+  {label: 'an insect', name: 'Insecto', category: 'Insecto'},
+  {label: 'a bee', name: 'Abeja', category: 'Insecto'},
+  {label: 'an ant', name: 'Hormiga', category: 'Insecto'},
+  {label: 'a dragonfly', name: 'Libélula', category: 'Insecto'},
+  {label: 'a ladybug', name: 'Mariquita', category: 'Insecto'},
+  {label: 'a grasshopper', name: 'Saltamontes', category: 'Insecto'},
+  {label: 'a mosquito', name: 'Mosquito', category: 'Insecto'},
+  {label: 'a beetle', name: 'Escarabajo', category: 'Insecto'},
+  {label: 'a moth', name: 'Polilla', category: 'Insecto'},
+  {label: 'a praying mantis', name: 'Mantis', category: 'Insecto'},
 
-  const animalWords = [
-    'dog', 'cat', 'bird', 'fish', 'horse',
-    'cow', 'sheep', 'goat', 'pig', 'rabbit',
-    'hamster', 'mouse', 'rat', 'elephant',
-    'lion', 'tiger', 'bear', 'monkey', 'gorilla',
-    'snake', 'lizard', 'turtle', 'frog', 'toad',
-    'crocodile', 'alligator', 'whale', 'dolphin',
-    'shark', 'penguin', 'eagle', 'owl', 'parrot',
-    'flamingo', 'fox', 'wolf', 'deer', 'zebra',
-    'giraffe', 'kangaroo', 'panda', 'leopard',
-    'cheetah', 'otter', 'squirrel'
-  ]
+  // Objetos
+  {label: 'a smartphone', name: 'Teléfono', category: 'Objeto'},
+  {label: 'a computer', name: 'Computadora', category: 'Objeto'},
+  {label: 'a book', name: 'Libro', category: 'Objeto'},
+  {label: 'a chair', name: 'Silla', category: 'Objeto'},
+  {label: 'a bottle', name: 'Botella', category: 'Objeto'},
+  {label: 'a cup', name: 'Taza', category: 'Objeto'},
+  {label: 'a car', name: 'Automóvil', category: 'Objeto'},
+  {label: 'a bicycle', name: 'Bicicleta', category: 'Objeto'},
+  {label: 'a backpack', name: 'Mochila', category: 'Objeto'},
+  {label: 'a shoe', name: 'Zapato', category: 'Objeto'},
+  {label: 'a table', name: 'Mesa', category: 'Objeto'},
+  {label: 'a camera', name: 'Cámara', category: 'Objeto'}
+]
 
-  if (plantWords.some(word => value.includes(word))) {
-    return 'Planta'
-  }
-
-  if (insectWords.some(word => value.includes(word))) {
-    return 'Insecto'
-  }
-
-  if (animalWords.some(word => value.includes(word))) {
-    return 'Animal'
-  }
-
-  return 'Objeto'
-}
+const CANDIDATE_MAP = new Map(
+  CANDIDATES.map(item => [item.label, item])
+)
 
 // Vision AI
 export async function identifyImage(image, onProgress) {
@@ -308,9 +341,10 @@ export async function identifyImage(image, onProgress) {
 
   onProgress?.({status: 'generating'})
 
-  const predictions = await model(image, {
-    topk: 5
-  })
+  const predictions = await model(
+    image,
+    CANDIDATES.map(item => item.label)
+  )
 
   if (!Array.isArray(predictions) || !predictions.length) {
     throw new Error(
@@ -330,28 +364,25 @@ export async function identifyImage(image, onProgress) {
     )
   }
 
-  const category = detectCategory(best.label)
+  const identified = CANDIDATE_MAP.get(best.label)
 
-  const translatedName = await translateText(
-    best.label.replace(/_/g, ' ')
-  )
-
-  const name =
-    typeof translatedName === 'string' && translatedName.trim()
-      ? translatedName.trim()
-      : best.label.replace(/_/g, ' ')
+  if (!identified) {
+    throw new Error(
+      'No se pudo interpretar la identificación.'
+    )
+  }
 
   const alternatives = predictions
     .slice(1, 4)
-    .map(item => item.label?.replace(/_/g, ' '))
+    .map(item => CANDIDATE_MAP.get(item.label)?.name)
     .filter(Boolean)
     .join(', ')
 
   onProgress?.({status: 'done'})
 
   return {
-    category,
-    name,
+    category: identified.category,
+    name: identified.name,
     scientificName: UNKNOWN,
     family: UNKNOWN,
     type: UNKNOWN,
@@ -362,7 +393,8 @@ export async function identifyImage(image, onProgress) {
     function: UNKNOWN,
     diet: UNKNOWN,
     behavior: UNKNOWN,
-    characteristics: `Confianza del modelo: ${Math.round(best.score * 100)}%.`,
+    characteristics:
+      `Coincidencia relativa del modelo: ${Math.round(best.score * 100)}%.`,
     care: UNKNOWN,
     description: alternatives
       ? `Otras posibilidades: ${alternatives}.`
