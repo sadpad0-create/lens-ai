@@ -1,5 +1,6 @@
 
 import { YOLO } from '@ultralytics/yolo'
+
 import {
   AutoProcessor,
   AutoModelForVision2Seq,
@@ -62,14 +63,15 @@ export async function detectObjects(image) {
     )
 }
 
-/* SMOLVLM — DESCRIPCIÓN DE IMAGEN */
+/* SMOLVLM — CARGA DEL MODELO */
 
 async function getDescriptionModel(onProgress) {
   if (!descriptionPromise) {
     descriptionPromise = (async () => {
-      const processor = await AutoProcessor.from_pretrained(VLM_ID, {
-        progress_callback: onProgress
-      })
+      const processor = await AutoProcessor.from_pretrained(
+        VLM_ID,
+        { progress_callback: onProgress }
+      )
 
       const model = await AutoModelForVision2Seq.from_pretrained(
         VLM_ID,
@@ -93,12 +95,15 @@ async function getDescriptionModel(onProgress) {
   return descriptionPromise
 }
 
+/* DESCRIPCIÓN LOCAL Y TRADUCCIÓN */
+
 export async function describeImage(image, onProgress) {
   if (!image) {
     throw new Error('No se recibió ninguna imagen.')
   }
 
-  let instance
+  let instance = null
+  let english = ''
 
   try {
     instance = await getDescriptionModel(onProgress)
@@ -116,7 +121,8 @@ export async function describeImage(image, onProgress) {
             'Identify the main objects, their appearance, ' +
             'positions, actions, surroundings and relationships. ' +
             'Be accurate. Do not invent details. ' +
-            'Write a natural, detailed description in English.'
+            'Write a detailed, natural description in English. ' +
+            'Only describe what is clearly visible.'
         }
       ]
     }]
@@ -134,38 +140,49 @@ export async function describeImage(image, onProgress) {
 
     const output = await instance.model.generate({
       ...inputs,
-      max_new_tokens: 220
+      max_new_tokens: 256
     })
 
     const decoded = instance.processor.batch_decode(
-      output.slice(null, [inputs.input_ids.dims.at(-1), null]),
+      output.slice(
+        null,
+        [inputs.input_ids.dims.at(-1), null]
+      ),
       { skip_special_tokens: true }
     )
 
-    const english = String(decoded?.[0] || '').trim()
+    english = String(decoded?.[0] || '').trim()
 
     if (!english) {
       throw new Error('No se pudo generar la descripción.')
     }
 
-    const spanish = await translateText(
-      english,
-      'eng',
-      'spa',
-      onProgress
-    )
-
-    return spanish
-
   } finally {
     if (instance?.model) {
       try {
         await instance.model.dispose?.()
-      } catch {}
+      } catch (error) {
+        console.warn('SmolVLM cleanup:', error)
+      }
     }
 
     descriptionPromise = null
+    instance = null
   }
+
+  // El traductor se ejecuta después de liberar SmolVLM.
+  const spanish = await translateText(
+    english,
+    'eng',
+    'spa',
+    onProgress
+  )
+
+  if (!spanish?.trim()) {
+    throw new Error('No se pudo traducir la descripción.')
+  }
+
+  return spanish
 }
 
 /* LIBERAR DETECTOR */
@@ -184,5 +201,7 @@ export async function closeAnalyzer() {
     } else if (typeof model.dispose === 'function') {
       await model.dispose()
     }
-  } catch {}
+  } catch (error) {
+    console.warn('YOLO cleanup:', error)
+  }
 }
