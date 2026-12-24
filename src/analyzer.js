@@ -1,3 +1,4 @@
+
 import {
   AutoProcessor,
   AutoTokenizer,
@@ -19,6 +20,8 @@ const MOBILE_MODEL = 'Xenova/mobileclip_s0'
 const YOLO_URL =
   'https://huggingface.co/unileon-robotics/YOLO26-ONNX/resolve/main/yolo26n.onnx'
 
+const YOLO_CACHE = 'lens-analyzer'
+
 let descriptionPromise = null
 let classifier = null
 let classifierPromise = null
@@ -33,26 +36,52 @@ try {
   env.backends.onnx.wasm.numThreads = 1
 } catch {}
 
-// YOLO: CARGA DEL MODELO EN CPU
+// YOLO: CARGA CON CACHÉ PERSISTENTE
 
 async function getYoloModel(onProgress) {
   if (yoloModel) return yoloModel
 
   if (!yoloPromise) {
     yoloPromise = (async () => {
-      onProgress?.({status:'loading'})
+      let objectUrl = null
 
       try {
-        const model = await YOLO.load(YOLO_URL, {
+        const cache = await caches.open(YOLO_CACHE)
+
+        let response = await cache.match(YOLO_URL)
+
+        if (!response) {
+          onProgress?.({status:'download'})
+
+          response = await fetch(YOLO_URL)
+
+          if (!response.ok) {
+            throw new Error('HTTP '+response.status)
+          }
+
+          await cache.put(YOLO_URL,response.clone())
+        }
+
+        onProgress?.({status:'loading'})
+
+        const blob = await response.blob()
+        objectUrl = URL.createObjectURL(blob)
+
+        const model = await YOLO.load(objectUrl,{
           device:'cpu'
         })
 
         yoloModel = model
         return model
+
       } catch (error) {
         throw new Error(
           `No se pudo cargar YOLO: ${error.message}`
         )
+      } finally {
+        if (objectUrl) {
+          URL.revokeObjectURL(objectUrl)
+        }
       }
     })().catch(error => {
       yoloPromise = null
@@ -295,21 +324,18 @@ Do not invent details or repeat information.
 Do not write a long explanation.
 `
 
-  const text = await generateImageText(
+  return await generateImageText(
     image,
     prompt,
     onProgress,
     32,
     true
   )
-
-  return text
 }
 
 // OPCIONES DE IDENTIFICACIÓN
 
 const CANDIDATES = [
-  // Plantas
   {label:'a potato plant',name:'Papa',category:'Planta'},
   {label:'a quinoa plant',name:'Quinua',category:'Planta'},
   {label:'a corn plant',name:'Maíz',category:'Planta'},
@@ -326,7 +352,6 @@ const CANDIDATES = [
   {label:'an eucalyptus tree',name:'Eucalipto',category:'Planta'},
   {label:'a pine tree',name:'Pino',category:'Planta'},
 
-  // Animales
   {label:'a domestic cat',name:'Gato',category:'Animal'},
   {label:'a domestic dog',name:'Perro',category:'Animal'},
   {label:'a cow',name:'Vaca',category:'Animal'},
@@ -349,7 +374,6 @@ const CANDIDATES = [
   {label:'a toucan',name:'Tucán',category:'Animal'},
   {label:'a pink river dolphin',name:'Delfín rosado',category:'Animal'},
 
-  // Insectos
   {label:'a butterfly',name:'Mariposa',category:'Insecto'},
   {label:'a bee',name:'Abeja',category:'Insecto'},
   {label:'an ant',name:'Hormiga',category:'Insecto'},
@@ -363,7 +387,6 @@ const CANDIDATES = [
   {label:'a wasp',name:'Avispa',category:'Insecto'},
   {label:'a cricket',name:'Grillo',category:'Insecto'},
 
-  // Objetos
   {label:'a smartphone',name:'Teléfono',category:'Objeto'},
   {label:'a computer',name:'Computadora',category:'Objeto'},
   {label:'a book',name:'Libro',category:'Objeto'},
@@ -434,9 +457,7 @@ export async function identifyImage(image,onProgress) {
     .tolist()
 
   if (!imageEmbeddings?.length) {
-    throw new Error(
-      'No se pudo procesar la fotografía.'
-    )
+    throw new Error('No se pudo procesar la fotografía.')
   }
 
   const imageVector = imageEmbeddings[0]
@@ -516,7 +537,7 @@ export async function classifyImage(image,onProgress) {
   return identifyImage(image,onProgress)
 }
 
-// YOLO: DETECCIÓN DE OBJETOS PARA IMAGE ANALYZER
+// YOLO: DETECCIÓN DE OBJETOS
 
 export async function detectObjects(image,onProgress) {
   if (!image) {
@@ -527,7 +548,7 @@ export async function detectObjects(image,onProgress) {
 
   onProgress?.({status:'generating'})
 
-  const results = await model.predict(image, {
+  const results = await model.predict(image,{
     conf:0.10,
     iou:0.50
   })
