@@ -11,7 +11,7 @@ import {
 } from './lib'
 
 import {
-  detectObjects,
+  classifyImage,
   describeImage,
   closeAnalyzer
 } from './analyzer'
@@ -469,13 +469,13 @@ export function Scanner(){
   </>
 }
 
-/* IMAGE ANALYZER — YOLO26n + SMOLVLM */
+/* IMAGE ANALYZER — MOBILECLIP + SMOLVLM */
 
 export function Analyzer(){
   const {t,cfg,save}=useApp()
 
   const [url,setFile,img]=useImage()
-  const [objects,setObjects]=useState([])
+  const [identified,setIdentified]=useState(null)
   const [description,setDescription]=useState('')
   const [busy,setBusy]=useState(false)
   const [phase,setPhase]=useState('')
@@ -486,7 +486,7 @@ export function Analyzer(){
   const change=f=>{
     run.current++
     setFile(f)
-    setObjects([])
+    setIdentified(null)
     setDescription('')
     setBusy(false)
     setPhase('')
@@ -505,10 +505,10 @@ export function Analyzer(){
     if(!img.current||busy)return
 
     const id=++run.current
-    let stage='YOLO (detección de objetos)'
+    let stage='MobileCLIP (identificación)'
 
     setBusy(true)
-    setObjects([])
+    setIdentified(null)
     setDescription('')
     setErr('')
 
@@ -520,74 +520,27 @@ export function Analyzer(){
       if(id!==run.current)return
 
       setPhase(t(
-        'Detectando objetos...',
-        'Detecting objects...'
+        'Identificando objeto principal...',
+        'Identifying main object...'
       ))
 
-      stage='YOLO (detección de objetos)'
+      stage='MobileCLIP (identificación)'
 
-      const detections=await detectObjects(img.current)
+      const result=await classifyImage(url)
 
       if(id!==run.current)return
 
-      const imageWidth=img.current.naturalWidth
-      const imageHeight=img.current.naturalHeight
-      const imageArea=imageWidth*imageHeight
+      if(!result?.name){
+        throw new Error(
+          'No se pudo identificar el objeto principal.'
+        )
+      }
 
-      const filtered=Array.from(detections||[])
-        .map(o=>({
-          ...o,
-          score:Number(o.score),
-          x1:Number(o.x1),
-          y1:Number(o.y1),
-          x2:Number(o.x2),
-          y2:Number(o.y2)
-        }))
-        .filter(o=>{
-          if(
-            !o.name||
-            !Number.isFinite(o.score)||
-            !Number.isFinite(o.x1)||
-            !Number.isFinite(o.y1)||
-            !Number.isFinite(o.x2)||
-            !Number.isFinite(o.y2)
-          )return false
-
-          if(o.score<0.45)return false
-
-          const x1=Math.max(0,Math.min(imageWidth,o.x1))
-          const y1=Math.max(0,Math.min(imageHeight,o.y1))
-          const x2=Math.max(0,Math.min(imageWidth,o.x2))
-          const y2=Math.max(0,Math.min(imageHeight,o.y2))
-
-          const boxWidth=x2-x1
-          const boxHeight=y2-y1
-
-          if(boxWidth<=0||boxHeight<=0)return false
-
-          const area=boxWidth*boxHeight
-
-          if(area/imageArea<0.005)return false
-
-          return true
-        })
-        .map(o=>({
-          ...o,
-          x1:Math.max(0,Math.min(imageWidth,o.x1)),
-          y1:Math.max(0,Math.min(imageHeight,o.y1)),
-          x2:Math.max(0,Math.min(imageWidth,o.x2)),
-          y2:Math.max(0,Math.min(imageHeight,o.y2))
-        }))
-        .sort((a,b)=>b.score-a.score)
-        .slice(0,3)
-
-      setObjects(filtered)
-
-      await closeAnalyzer()
+      setIdentified(result)
 
       setPhase(t(
-        'Generando descripción detallada...',
-        'Generating detailed description...'
+        'Describiendo el entorno...',
+        'Describing the surroundings...'
       ))
 
       stage='SmolVLM (descripción)'
@@ -598,22 +551,17 @@ export function Analyzer(){
 
       if(!detail?.trim()){
         throw new Error(
-          'No se pudo generar la descripción.'
+          'No se pudo generar la descripción del entorno.'
         )
       }
 
       setDescription(detail)
 
       const summary=[
-        'OBJETOS:',
-        ...(filtered.length
-          ?filtered.map(o=>
-            `${o.name}: ${(o.score*100).toFixed(1)}%`
-          )
-          :['No se detectaron objetos con suficiente confianza.']
-        ),
+        `IDENTIFICACIÓN: ${result.name}`,
+        `CATEGORÍA: ${result.category}`,
         '',
-        'DESCRIPCIÓN:',
+        'DESCRIPCIÓN DEL ENTORNO:',
         detail
       ].join('\n')
 
@@ -635,85 +583,12 @@ export function Analyzer(){
     }
   }
 
-  const width=img.current?.naturalWidth||1
-  const height=img.current?.naturalHeight||1
-
   return <>
-    <div style={{
-      position:'relative',
-      width:'100%'
-    }}>
-      <Picker
-        url={url}
-        imgRef={img}
-        setFile={change}
-      />
-
-      {url&&objects.length>0&&
-        <svg
-          viewBox={`0 0 ${width} ${height}`}
-          preserveAspectRatio="none"
-          style={{
-            position:'absolute',
-            inset:0,
-            width:'100%',
-            height:'100%',
-            pointerEvents:'none',
-            overflow:'visible'
-          }}
-        >
-          {objects.map((o,i)=>{
-            const x=o.x1
-            const y=o.y1
-            const w=o.x2-o.x1
-            const h=o.y2-o.y1
-
-            const label=
-              `${translateLabel(o.name)} ${(o.score*100).toFixed(0)}%`
-
-            const labelWidth=Math.min(
-              width-x,
-              Math.max(90,label.length*10+16)
-            )
-
-            return <g key={i}>
-              <rect
-                x={x}
-                y={y}
-                width={w}
-                height={h}
-                fill="#36d9ff"
-                fillOpacity=".08"
-                stroke="#36d9ff"
-                strokeWidth="2"
-                vectorEffect="non-scaling-stroke"
-                rx="4"
-              />
-
-              <rect
-                x={x}
-                y={Math.max(0,y-27)}
-                width={labelWidth}
-                height="25"
-                rx="4"
-                fill="#07131e"
-                fillOpacity=".94"
-              />
-
-              <text
-                x={x+6}
-                y={Math.max(17,y-10)}
-                fill="#ffffff"
-                fontSize={Math.max(12,width*.018)}
-                fontWeight="600"
-              >
-                {label}
-              </text>
-            </g>
-          })}
-        </svg>
-      }
-    </div>
+    <Picker
+      url={url}
+      imgRef={img}
+      setFile={change}
+    />
 
     <div className="row">
       <button
@@ -745,11 +620,24 @@ export function Analyzer(){
       <p className="error">{err}</p>
     }
 
+    {identified&&
+      <section className="card">
+        <h3>
+          {t('Objeto principal','Main object')}
+        </h3>
+
+        <h2>{identified.name}</h2>
+
+        <p>{identified.category}</p>
+      </section>
+    }
+
     {description&&
       <section className="card">
         <h3>
-          {t('Descripción de la escena','Scene description')}
+          {t('Descripción del entorno','Environment description')}
         </h3>
+
         <p style={{
           whiteSpace:'pre-wrap',
           lineHeight:1.7
