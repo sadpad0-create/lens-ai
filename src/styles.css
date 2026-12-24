@@ -41,16 +41,21 @@ body{
   font:400 15px/1.5 Manrope,system-ui,sans-serif;
 }
 
-/* HUMO BLANCO */
+/* HUMO BLANCO OPTIMIZADO */
 
-body:before{
+body:before,
+body:after{
   content:"";
   position:fixed;
-  inset:-55%;
+  inset:-20%;
   z-index:-1;
   pointer-events:none;
+  will-change:transform;
+}
+
+body:before{
   opacity:.9;
-  filter:blur(45px);
+  filter:blur(28px);
   background:
     radial-gradient(ellipse 18% 12% at 15% 40%,#ffffffa0,transparent 75%),
     radial-gradient(ellipse 25% 15% at 35% 55%,#dce1e9a0,transparent 75%),
@@ -61,13 +66,8 @@ body:before{
 }
 
 body:after{
-  content:"";
-  position:fixed;
-  inset:-55%;
-  z-index:-1;
-  pointer-events:none;
   opacity:.75;
-  filter:blur(65px);
+  filter:blur(38px);
   background:
     radial-gradient(ellipse 24% 13% at 20% 70%,#ffffff85,transparent 75%),
     radial-gradient(ellipse 30% 17% at 50% 25%,#cbd1dca0,transparent 75%),
@@ -525,7 +525,7 @@ input{accent-color:var(--blue)}
 
 :root[data-theme=light] body:before{
   opacity:.75;
-  filter:blur(45px);
+  filter:blur(28px);
   background:
     radial-gradient(ellipse 18% 12% at 15% 40%,#414957a0,transparent 75%),
     radial-gradient(ellipse 25% 15% at 35% 55%,#737e8fa0,transparent 75%),
@@ -537,7 +537,7 @@ input{accent-color:var(--blue)}
 
 :root[data-theme=light] body:after{
   opacity:.65;
-  filter:blur(65px);
+  filter:blur(38px);
   background:
     radial-gradient(ellipse 24% 13% at 20% 70%,#59647485,transparent 75%),
     radial-gradient(ellipse 30% 17% at 50% 25%,#7c879785,transparent 75%),
@@ -812,6 +812,7 @@ nav.bottom-nav a *{
     filter:none!important;
   }
 }
+
 .page-transition{
   animation:premiumEnter .40s ease-out both;
   transform-origin:center top;
@@ -832,52 +833,52 @@ nav.bottom-nav a *{
 /* LENS AI — BOTONES AMARILLO PATITO */
 
 .hero .btn.primary,
-.grid .card {
+.grid .card{
   background:
     linear-gradient(
       135deg,
-      rgba(255, 218, 139, .32),
-      rgba(255, 184, 112, .20)
-    ) !important;
+      rgba(255,218,139,.32),
+      rgba(255,184,112,.20)
+    )!important;
 
-  border: 1px solid rgba(255, 211, 145, .58);
+  border:1px solid rgba(255,211,145,.58);
   box-shadow:
     inset 0 1px 2px rgba(255,255,255,.48),
     inset 0 -1px 2px rgba(255,185,100,.12),
     0 8px 28px rgba(255,174,91,.10),
     0 12px 35px rgba(0,0,0,.20);
-  
-  backdrop-filter: blur(24px) saturate(170%);
-  -webkit-backdrop-filter: blur(24px) saturate(170%);
+
+  backdrop-filter:blur(24px) saturate(170%);
+  -webkit-backdrop-filter:blur(24px) saturate(170%);
 }
 
-.hero .btn.primary {
-  color: #fff9ed !important;
+.hero .btn.primary{
+  color:#fff9ed!important;
 }
 
-.grid .card > svg {
-  color: #ffd58c !important;
-  filter: drop-shadow(0 0 9px rgba(255,190,105,.45));
+.grid .card>svg{
+  color:#ffd58c!important;
+  filter:drop-shadow(0 0 9px rgba(255,190,105,.45));
 }
 
 .grid .card:hover,
-.hero .btn.primary:hover {
+.hero .btn.primary:hover{
   background:
     linear-gradient(
       135deg,
-      rgba(255, 224, 157, .48),
-      rgba(255, 174, 105, .32)
-    ) !important;
+      rgba(255,224,157,.48),
+      rgba(255,174,105,.32)
+    )!important;
 
-  border-color: rgba(255,220,165,.85);
+  border-color:rgba(255,220,165,.85);
   box-shadow:
     inset 0 1px 3px rgba(255,255,255,.6),
     0 0 25px rgba(255,190,105,.20),
     0 15px 40px rgba(0,0,0,.25);
 }
 
-.grid .card:before {
-  background: linear-gradient(
+.grid .card:before{
+  background:linear-gradient(
     135deg,
     rgba(255,255,255,.22),
     transparent 45%
@@ -885,23 +886,24 @@ nav.bottom-nav a *{
 }
 
 /* MODO CLARO */
+
 :root[data-theme=light] .hero .btn.primary,
-:root[data-theme=light] .grid .card {
+:root[data-theme=light] .grid .card{
   background:
     linear-gradient(
       135deg,
       rgba(255,219,145,.55),
       rgba(255,185,117,.35)
-    ) !important;
+    )!important;
 
-  border-color: rgba(224,160,85,.48);
-  color: #49351f !important;
+  border-color:rgba(224,160,85,.48);
+  color:#49351f!important;
   box-shadow:
     inset 0 1px 2px rgba(255,255,255,.8),
     0 10px 30px rgba(195,135,65,.12);
 }
 
-:root[data-theme=light] .grid .card > svg {
-  color: #c88738 !important;
-  filter: drop-shadow(0 0 7px rgba(255,190,100,.4));
+:root[data-theme=light] .grid .card>svg{
+  color:#c88738!important;
+  filter:drop-shadow(0 0 7px rgba(255,190,100,.4));
 }
