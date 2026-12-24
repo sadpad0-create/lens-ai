@@ -417,9 +417,7 @@ function countOcrEmoji(value){
 function cleanOcrLine(value){
   return String(value||'')
     .normalize('NFC')
-    // Elimina iconos de advertencia y símbolos que suelen generar ruido.
     .replace(/[⚠⛔🚫❗‼⁉☢☣🔞🚷🚯🚱🚳🚭🔺🔻]/gu,' ')
-    // Conserva letras, números, puntuación y emojis reconocibles.
     .replace(/[^\p{L}\p{N}\p{M}\p{P}\p{S}\s\u200D\uFE0F]/gu,' ')
     .replace(/[ \t]{2,}/g,' ')
     .trim()
@@ -437,7 +435,6 @@ function cleanOcrText(value){
       const letters=(line.match(/\p{L}/gu)||[]).length
       const numbers=(line.match(/\p{N}/gu)||[]).length
 
-      // Un emoji aislado o un símbolo suelto no es texto principal.
       if(!letters&&!numbers)return false
 
       const emojis=countOcrEmoji(line)
@@ -470,7 +467,6 @@ function lineQuality(line){
   const letters=(value.match(/\p{L}/gu)||[]).length
   const digits=(value.match(/\p{N}/gu)||[]).length
 
-  // Las líneas numéricas solo se aceptan si parecen fechas u horas.
   if(!letters&&!isDateOrTime(value))return false
   if(!letters&&!digits)return false
 
@@ -561,7 +557,6 @@ function selectMainLines(lines){
   const maxHeight=heights[heights.length-1]
   const median=heights[Math.floor(heights.length/2)]
 
-  // Primero se buscan líneas grandes y legibles.
   const anchors=valid.filter(item=>{
     const height=item.box?.height||0
     const letters=(item.text.match(/\p{L}/gu)||[]).length
@@ -577,8 +572,6 @@ function selectMainLines(lines){
     )
   })
 
-  // Si no hay una línea claramente grande, se usa la mejor
-  // combinación de tamaño y confianza disponible.
   if(!anchors.length){
     const fallback=valid
       .filter(item=>{
@@ -596,9 +589,6 @@ function selectMainLines(lines){
 
   const selected=new Set(anchors)
 
-  // Se añaden líneas pequeñas solo cuando están cerca del texto
-  // principal. Así se conservan subtítulos, fechas y horas cercanas,
-  // pero se evita incorporar texto diminuto de libros o fondos.
   for(const item of valid){
     if(selected.has(item))continue
 
@@ -780,25 +770,35 @@ export async function loadOcr(lang,onPct){
 
       if(closed)throw new Error('OCR worker is closed')
 
-      let second=null
+      const firstText=extractMainText(first.data)
+      const firstConfidence=Number(first.data?.confidence)||0
+      const firstLength=(firstText.match(/[\p{L}\p{N}]/gu)||[]).length
 
-      try{
-        await w.setParameters({
-          tessedit_pageseg_mode:'11',
-          preserve_interword_spaces:'1'
-        })
+      let best=first.data
 
-        second=await w.recognize(src)
+      if(firstConfidence<70||firstLength<12){
+        try{
+          await w.setParameters({
+            tessedit_pageseg_mode:'11',
+            preserve_interword_spaces:'1'
+          })
 
-        await w.setParameters({
-          tessedit_pageseg_mode:'6',
-          preserve_interword_spaces:'1'
-        })
-      }catch{}
+          const second=await w.recognize(src)
 
-      const best=second&&scoreOcr(second.data)>scoreOcr(first.data)
-        ?second.data
-        :first.data
+          if(scoreOcr(second.data)>scoreOcr(first.data)){
+            best=second.data
+          }
+        }catch{
+          // Conserva el primer resultado si falla la segunda lectura.
+        }finally{
+          try{
+            await w.setParameters({
+              tessedit_pageseg_mode:'6',
+              preserve_interword_spaces:'1'
+            })
+          }catch{}
+        }
+      }
 
       const text=extractMainText(best)
 
