@@ -96,16 +96,14 @@ export async function describeImage(image, onProgress) {
     throw new Error('No se recibió ninguna imagen.')
   }
 
-  let instance = null
+  let instance
   let english = ''
-  let stage = 'Cargando el procesador'
+  let stage = 'Cargando SmolVLM'
 
   try {
-    stage = 'Descargando o cargando SmolVLM'
-
     instance = await getDescriptionModel(onProgress)
 
-    stage = 'Preparando la imagen'
+    stage = 'Preparando imagen'
 
     const loadedImage = await load_image(image)
 
@@ -116,16 +114,16 @@ export async function describeImage(image, onProgress) {
         {
           type: 'text',
           text:
-            'Describe this image in detail. ' +
-            'Identify visible objects, their appearance, ' +
-            'positions, actions, surroundings and relationships. ' +
-            'Be accurate and do not invent details. ' +
-            'Write a natural detailed description in English.'
+            'Describe this image accurately in detail. ' +
+            'Identify the main visible objects, their appearance, ' +
+            'positions, actions and surroundings. ' +
+            'Do not invent details. ' +
+            'Write a natural description in English.'
         }
       ]
     }]
 
-    stage = 'Procesando la imagen'
+    stage = 'Procesando imagen'
 
     const prompt = instance.processor.apply_chat_template(
       messages,
@@ -138,11 +136,11 @@ export async function describeImage(image, onProgress) {
       { do_image_splitting: false }
     )
 
-    stage = 'Generando la descripción'
+    stage = 'Generando descripción'
 
     const output = await instance.model.generate({
       ...inputs,
-      max_new_tokens: 192
+      max_new_tokens: 120
     })
 
     const decoded = instance.processor.batch_decode(
@@ -163,15 +161,6 @@ export async function describeImage(image, onProgress) {
     throw new Error(
       `${stage}: ${error?.message || 'Error desconocido'}`
     )
-  } finally {
-    if (instance?.model) {
-      try {
-        await instance.model.dispose?.()
-      } catch {}
-    }
-
-    descriptionPromise = null
-    instance = null
   }
 
   try {
