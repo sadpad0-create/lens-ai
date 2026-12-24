@@ -15,6 +15,7 @@ const YOLO_URL =
 
 const VLM_ID = 'HuggingFaceTB/SmolVLM-256M-Instruct'
 const MOBILE_MODEL = 'Xenova/mobileclip_s0'
+const MOBILE_REVISION = '84ee7b67dba4d57cc6e55b9362959879e713f6f6'
 
 let detector = null
 let detectorPromise = null
@@ -100,6 +101,7 @@ async function getClassifier(onProgress) {
       MOBILE_MODEL,
       {
         device: 'wasm',
+        revision: MOBILE_REVISION,
         progress_callback: onProgress
       }
     ).then(model => {
