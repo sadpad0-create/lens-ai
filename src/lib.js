@@ -1,3 +1,4 @@
+
 import {createContext,useContext} from 'react'
 
 export const App=createContext()
@@ -450,13 +451,88 @@ function cleanOcrText(value){
     .filter(line=>{
       if(!line)return false
 
-      const letters=(line.match(/[\p{L}\p{N}]/gu)||[]).length
+      const letters=(line.match(/\p{L}/gu)||[]).length
+      const numbers=(line.match(/\p{N}/gu)||[]).length
       const symbols=(line.match(/[^\p{L}\p{N}\s]/gu)||[]).length
+      const words=line.match(/\p{L}+/gu)||[]
 
-      return letters>0&&symbols<=letters
+      if(letters+numbers===0)return false
+      if(symbols>letters+numbers)return false
+
+      if(/^\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4}(\s+\d{1,2}:\d{2})?$/.test(line)){
+        return false
+      }
+
+      if(line.length<=2&&!/^\d{3,}$/.test(line)){
+        return false
+      }
+
+      if(words.length===1&&words[0].length<=2&&numbers===0){
+        return false
+      }
+
+      if(/[a-záéíóúñ]{2,}\d+[a-záéíóúñ]+/i.test(line)){
+        return false
+      }
+
+      const shortWords=words.filter(w=>w.length<=2).length
+
+      if(words.length>=3&&shortWords/words.length>.65){
+        return false
+      }
+
+      return true
     })
     .join('\n')
     .trim()
+}
+
+const OCR_COMMON_WORDS=new Set((
+  'el la los las de del que y en un una es por para con como está son pero más también este esta así cómo tú yo nos ella él ellos mi tu su se me te lo le a al si porque cuando donde acostumbramos somos era fue ser estar hola mundo texto imagen título nombre fecha día año número información página leer escanear documento foto gracias buenos buenas sobre entre desde hasta todo toda todos todas the and that this is are was were of to in for with you your it not on from have has will what how who where when they we he she them their because but can hello world text image title name date number information page'
+).split(/\s+/))
+
+function lineQuality(line){
+  const value=String(line.text||'').trim()
+  if(!value)return false
+
+  const letters=(value.match(/\p{L}/gu)||[]).length
+  const digits=(value.match(/\p{N}/gu)||[]).length
+  const symbols=(value.match(/[^\p{L}\p{N}\s]/gu)||[]).length
+  const words=value.match(/\p{L}+/gu)||[]
+
+  if(!letters&&!digits)return false
+  if(symbols>letters+digits)return false
+
+  const confidence=Number(line.confidence)
+
+  if(Number.isFinite(confidence)&&confidence<42){
+    return false
+  }
+
+  if(words.length===1&&words[0].length<=2&&!digits){
+    return false
+  }
+
+  const suspicious=words.filter(word=>{
+    const w=word.toLowerCase()
+
+    if(w.length<=2)return true
+    if(OCR_COMMON_WORDS.has(w))return false
+    if(/\d/.test(w))return true
+    if(/[bcdfghjklmnpqrstvwxyz]{5,}/i.test(w))return true
+
+    return false
+  }).length
+
+  if(words.length>=2&&suspicious===words.length){
+    return false
+  }
+
+  if(words.length>=3&&suspicious/words.length>.7){
+    return false
+  }
+
+  return true
 }
 
 function extractMainText(data){
@@ -477,25 +553,14 @@ function extractMainText(data){
     :0
 
   const selected=lines.filter(line=>{
-    const value=String(line.text||'').trim()
-    if(!value)return false
-
-    const letters=(value.match(/[\p{L}\p{N}]/gu)||[]).length
-    const symbols=(value.match(/[^\p{L}\p{N}\s]/gu)||[]).length
-
-    if(!letters||symbols>letters)return false
-
-    const confidence=Number(line.confidence)
-
-    if(Number.isFinite(confidence)&&confidence<35){
-      return false
-    }
+    if(!lineQuality(line))return false
 
     const b=line.bbox||{}
     const height=Math.max(0,(b.y1||0)-(b.y0||0))
 
-    if(median&&height>0&&height<median*.42){
-      return false
+    if(median&&height>0&&height<median*.25){
+      const value=String(line.text||'').trim()
+      if(value.length<4)return false
     }
 
     return true
@@ -518,7 +583,6 @@ async function prepareOcrImage(src){
 
   const originalWidth=image.naturalWidth
   const originalHeight=image.naturalHeight
-
   const maxSide=Math.max(originalWidth,originalHeight)
 
   const scale=Math.min(
@@ -528,7 +592,6 @@ async function prepareOcrImage(src){
   )
 
   const canvas=document.createElement('canvas')
-
   canvas.width=Math.max(1,Math.round(originalWidth*scale))
   canvas.height=Math.max(1,Math.round(originalHeight*scale))
 
@@ -538,10 +601,7 @@ async function prepareOcrImage(src){
 
   ctx.drawImage(image,0,0,canvas.width,canvas.height)
 
-  const frame=ctx.getImageData(
-    0,0,canvas.width,canvas.height
-  )
-
+  const frame=ctx.getImageData(0,0,canvas.width,canvas.height)
   const pixels=frame.data
 
   for(let i=0;i<pixels.length;i+=4){
@@ -550,11 +610,9 @@ async function prepareOcrImage(src){
       pixels[i+1]*.587+
       pixels[i+2]*.114
 
-    const contrast=1.28
-
     const value=Math.max(
       0,
-      Math.min(255,(gray-128)*contrast+128)
+      Math.min(255,(gray-128)*1.22+128)
     )
 
     pixels[i]=value
@@ -563,17 +621,16 @@ async function prepareOcrImage(src){
   }
 
   ctx.putImageData(frame,0,0)
-
   return canvas
 }
 
 function scoreOcr(data){
   const text=extractMainText(data)
-
   const confidence=Number(data?.confidence)||0
   const length=(text.match(/[\p{L}\p{N}]/gu)||[]).length
+  const lines=text.split('\n').filter(Boolean).length
 
-  return confidence+Math.min(length,180)*.08
+  return confidence+Math.min(length,180)*.08+lines*1.5
 }
 
 export async function loadOcr(lang,onPct){
@@ -600,7 +657,8 @@ export async function loadOcr(lang,onPct){
     try{
       await w.setParameters({
         preserve_interword_spaces:'1',
-        tessedit_pageseg_mode:'6'
+        tessedit_pageseg_mode:'6',
+        user_defined_dpi:'300'
       })
     }catch{}
 
@@ -609,17 +667,12 @@ export async function loadOcr(lang,onPct){
     let closed=false
 
     async function recognizeBest(src){
-      if(closed){
-        throw new Error('OCR worker is closed')
-      }
+      if(closed)throw new Error('OCR worker is closed')
 
       const enhanced=await prepareOcrImage(src)
-
       const first=await w.recognize(enhanced)
 
-      if(closed){
-        throw new Error('OCR worker is closed')
-      }
+      if(closed)throw new Error('OCR worker is closed')
 
       let second=null
 
@@ -645,7 +698,10 @@ export async function loadOcr(lang,onPct){
         text:extractMainText(best),
         confidence:Number(best.confidence)||0,
         words:(best.words||[])
-          .filter(word=>Number(word.confidence)>=40)
+          .filter(word=>
+            Number(word.confidence)>=45&&
+            String(word.text||'').trim().length>2
+          )
           .map(word=>({
             text:word.text,
             confidence:word.confidence
