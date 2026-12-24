@@ -170,7 +170,7 @@ export function Scanner(){
     worker.current=null
 
     if(current){
-      current.close?.()
+      Promise.resolve(current.close?.()).catch(()=>{})
     }
   }
 
@@ -178,7 +178,7 @@ export function Scanner(){
     return ()=>{
       const current=worker.current
       worker.current=null
-      current?.close?.()
+      Promise.resolve(current?.close?.()).catch(()=>{})
     }
   },[])
 
@@ -192,6 +192,8 @@ export function Scanner(){
     setPct(0)
     setTranslating(false)
 
+    let w=null
+
     try{
       if(!img.current){
         throw new Error('Image not ready')
@@ -203,12 +205,12 @@ export function Scanner(){
 
       if(id!==run.current)return
 
-      const w=await loadOcr('spa+eng',value=>{
+      w=await loadOcr('spa+eng',value=>{
         if(id===run.current)setPct(value)
       })
 
       if(id!==run.current){
-        await w.close()
+        await w.close?.()
         return
       }
 
@@ -218,36 +220,33 @@ export function Scanner(){
 
       if(id!==run.current)return
 
-      if(!original){
+      if(!original?.trim()){
         toast(t('No se encontró texto.','No text found.'))
         return
       }
 
       const detected=detectLanguage(original)
-      const sourceLang=detected?.language
-      const confidence=detected?.confidence||0
+      const confidence=Number(detected?.confidence)||0
+
+      let sourceLang=detected?.language
 
       if(
         !['spa','eng'].includes(sourceLang)||
         confidence<0.45
       ){
-        setSource('')
+        sourceLang=target==='spa'?'eng':'spa'
 
         toast(t(
-          'No pude identificar con seguridad el idioma. Se conserva el texto original.',
-          'Could not identify the language confidently. Original text preserved.'
+          'Idioma no identificado con seguridad. Se intentará traducir desde el otro idioma.',
+          'Language uncertain. Translation will be attempted from the other language.'
         ))
-      }else{
-        setSource(sourceLang)
       }
+
+      setSource(sourceLang)
 
       let result=original
 
-      if(
-        ['spa','eng'].includes(sourceLang)&&
-        confidence>=0.45&&
-        sourceLang!==target
-      ){
+      if(sourceLang!==target){
         setTranslating(true)
         setPct(0)
 
@@ -257,20 +256,38 @@ export function Scanner(){
             sourceLang,
             target,
             value=>{
-              if(id===run.current)setPct(value)
+              if(id===run.current){
+                setPct(
+                  Number.isFinite(Number(value))
+                    ?Math.max(0,Math.min(100,Number(value)))
+                    :0
+                )
+              }
             }
           )
+
+          if(!result?.trim()){
+            throw new Error(
+              t(
+                'El traductor no devolvió ningún texto.',
+                'The translator returned no text.'
+              )
+            )
+          }
+
         }catch(e){
           console.error('LENS translation:',e)
           result=original
 
-          toast(
-            e?.message||
-            t(
-              'No se pudo completar la traducción. Se conserva el texto original.',
-              'Translation could not be completed. Original text preserved.'
+          if(id===run.current){
+            toast(
+              e?.message||
+              t(
+                'No se pudo completar la traducción. Se conserva el texto original.',
+                'Translation failed. Original text preserved.'
+              )
             )
-          )
+          }
         }
 
         if(id!==run.current)return
@@ -298,11 +315,14 @@ export function Scanner(){
         setPct(null)
         setTranslating(false)
 
-        const current=worker.current
-        worker.current=null
+        if(worker.current===w){
+          worker.current=null
+        }
 
-        if(current){
-          await current.close()
+        try{
+          await w?.close?.()
+        }catch(e){
+          console.warn('LENS OCR close:',e)
         }
       }
     }
@@ -387,8 +407,14 @@ export function Scanner(){
         <progress max="100" value={pct}/>
         <p className="muted">
           {translating
-            ?t('Traduciendo texto...','Translating text...')
-            :t('Reconociendo letras y palabras...','Recognizing letters and words...')
+            ?t(
+              'Preparando o traduciendo el texto...',
+              'Preparing or translating text...'
+            )
+            :t(
+              'Reconociendo letras y palabras...',
+              'Recognizing letters and words...'
+            )
           }
         </p>
       </div>
@@ -396,7 +422,7 @@ export function Scanner(){
 
     {source&&
       <p className="muted">
-        {t('Idioma detectado:','Detected language:')} {languageName(source)}
+        {t('Idioma de origen:','Source language:')} {languageName(source)}
       </p>
     }
 
