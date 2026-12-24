@@ -34,7 +34,7 @@ try {
   env.backends.onnx.wasm.numThreads = 1
 } catch {}
 
-// YOLO: CARGA DEL MODELO EN CPU
+// YOLO: CARGA EN CPU
 
 async function getYoloModel(onProgress) {
   if (yoloModel) return yoloModel
@@ -64,7 +64,7 @@ async function getYoloModel(onProgress) {
   return yoloPromise
 }
 
-// SMOLVLM: DESCRIPCIÓN DEL ENTORNO
+// SMOLVLM: DESCRIPCIÓN
 
 async function getDescriptionModel(onProgress) {
   if (!descriptionPromise) {
@@ -112,40 +112,56 @@ async function getDescriptionModel(onProgress) {
   return descriptionPromise
 }
 
-// MOBILECLIP: CLASIFICACIÓN
+// MOBILECLIP: CARGA CON ERRORES IDENTIFICADOS
+
+async function loadMobilePart(name,loader) {
+  try {
+    return await loader()
+  } catch (error) {
+    throw new Error(
+      `MobileCLIP: error al cargar ${name}. ${error?.message || String(error)}`
+    )
+  }
+}
 
 async function getClassifier(onProgress) {
   if (classifier) return classifier
 
   if (!classifierPromise) {
     classifierPromise = (async () => {
-      const tokenizer = await AutoTokenizer.from_pretrained(
-        MOBILE_MODEL,
-        {progress_callback:onProgress}
+      onProgress?.({status:'loading'})
+
+      const tokenizer = await loadMobilePart(
+        'el tokenizador',
+        () => AutoTokenizer.from_pretrained(
+          MOBILE_MODEL,
+          {progress_callback:onProgress}
+        )
       )
 
-      const textModel =
-        await CLIPTextModelWithProjection.from_pretrained(
+      const textModel = await loadMobilePart(
+        'el modelo de texto',
+        () => CLIPTextModelWithProjection.from_pretrained(
           MOBILE_MODEL,
-          {
-            device:'wasm',
-            progress_callback:onProgress
-          }
+          {progress_callback:onProgress}
         )
-
-      const processor = await AutoProcessor.from_pretrained(
-        MOBILE_MODEL,
-        {progress_callback:onProgress}
       )
 
-      const visionModel =
-        await CLIPVisionModelWithProjection.from_pretrained(
+      const processor = await loadMobilePart(
+        'el procesador de imágenes',
+        () => AutoProcessor.from_pretrained(
           MOBILE_MODEL,
-          {
-            device:'wasm',
-            progress_callback:onProgress
-          }
+          {progress_callback:onProgress}
         )
+      )
+
+      const visionModel = await loadMobilePart(
+        'el modelo de visión',
+        () => CLIPVisionModelWithProjection.from_pretrained(
+          MOBILE_MODEL,
+          {progress_callback:onProgress}
+        )
+      )
 
       const models = {
         tokenizer,
@@ -156,6 +172,7 @@ async function getClassifier(onProgress) {
 
       classifier = models
       return models
+
     })().catch(error => {
       classifierPromise = null
       throw error
@@ -286,7 +303,7 @@ async function generateImageText(
   }
 }
 
-// IMAGE ANALYZER: DESCRIPCIÓN DEL ENTORNO
+// IMAGE ANALYZER: DESCRIPCIÓN
 
 export async function describeImage(image,onProgress) {
   const prompt = `
@@ -303,15 +320,13 @@ Do not guess things that are not clearly visible.
 Use a short, natural description.
 `
 
-  const text = await generateImageText(
+  return generateImageText(
     image,
     prompt,
     onProgress,
     120,
     true
   )
-
-  return text
 }
 
 // OPCIONES DE IDENTIFICACIÓN
@@ -393,7 +408,7 @@ const CANDIDATE_MAP = new Map(
   CANDIDATES.map(item => [item.label,item])
 )
 
-// PREPARAR LOS TEXTOS UNA SOLA VEZ
+// PREPARAR TEXTOS UNA SOLA VEZ
 
 async function getCandidateEmbeddings(models) {
   if (!candidateEmbeddingsPromise) {
@@ -413,6 +428,7 @@ async function getCandidateEmbeddings(models) {
       return output.text_embeds
         .normalize()
         .tolist()
+
     })().catch(error => {
       candidateEmbeddingsPromise = null
       throw error
@@ -524,7 +540,7 @@ export async function classifyImage(image,onProgress) {
   return identifyImage(image,onProgress)
 }
 
-// YOLO: DETECCIÓN DE OBJETOS PARA IMAGE ANALYZER
+// YOLO: DETECCIÓN DE OBJETOS
 
 export async function detectObjects(image,onProgress) {
   if (!image) {
@@ -565,5 +581,5 @@ export async function detectObjects(image,onProgress) {
 // COMPATIBILIDAD
 
 export function closeAnalyzer() {
-  // Conserva los modelos en memoria para reutilizarlos.
+  // Conserva los modelos en memoria.
 }
