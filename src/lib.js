@@ -408,7 +408,7 @@ export async function loadClassifier(quality,onProgress){
   }
 }
 
-/* OCR — CONSERVACIÓN DE EMOJIS */
+/* OCR — TEXTO PRINCIPAL Y EMOJIS */
 
 function countOcrEmoji(value){
   return (String(value||'').match(/\p{Extended_Pictographic}/gu)||[]).length
@@ -438,6 +438,9 @@ function cleanOcrText(value){
 
       if(symbols>letters+numbers+2)return false
 
+      // Los iconos aislados no son texto útil.
+      if(!letters&&!numbers)return false
+
       return true
     })
     .join('\n')
@@ -445,14 +448,13 @@ function cleanOcrText(value){
 }
 
 function lineQuality(line){
-  const value=String(line.text||'').trim()
+  const value=String(line?.text||'').trim()
   if(!value)return false
 
   const letters=(value.match(/\p{L}/gu)||[]).length
   const digits=(value.match(/\p{N}/gu)||[]).length
-  const emojis=countOcrEmoji(value)
 
-  if(!letters&&!digits&&!emojis)return false
+  if(!letters&&!digits)return false
 
   const withoutEmoji=value.replace(/\p{Extended_Pictographic}/gu,'')
   const symbols=(withoutEmoji.match(/[^\p{L}\p{N}\s]/gu)||[]).length
@@ -462,15 +464,79 @@ function lineQuality(line){
   return true
 }
 
+function getLineHeight(line){
+  const box=line?.bbox
+  if(!box)return 0
+
+  return Math.max(0,(box.y1||0)-(box.y0||0))
+}
+
+function getLineConfidence(line){
+  const value=Number(line?.confidence)
+  return Number.isFinite(value)?value:0
+}
+
+function selectMainLines(lines){
+  const valid=lines
+    .filter(line=>lineQuality(line))
+    .map(line=>({
+      line,
+      height:getLineHeight(line),
+      confidence:getLineConfidence(line)
+    }))
+
+  if(!valid.length)return []
+
+  const heights=valid
+    .map(x=>x.height)
+    .filter(x=>x>0)
+    .sort((a,b)=>a-b)
+
+  const median=heights.length
+    ?heights[Math.floor(heights.length/2)]
+    :0
+
+  return valid
+    .filter(item=>{
+      const {line,height,confidence}=item
+      const text=String(line.text||'').trim()
+
+      const letters=(text.match(/\p{L}/gu)||[]).length
+      const numbers=(text.match(/\p{N}/gu)||[]).length
+      const length=letters+numbers
+
+      if(confidence<15&&length<3)return false
+      if(confidence<20&&length<2)return false
+
+      // Solo filtra letras diminutas y poco confiables.
+      // No descarta automáticamente texto pequeño de libros.
+      if(
+        median>0&&
+        height>0&&
+        height<median*.48&&
+        confidence<35&&
+        length<5
+      ){
+        return false
+      }
+
+      return true
+    })
+    .map(x=>x.line)
+}
+
 function extractMainText(data){
   const lines=data?.lines||[]
 
-  if(!lines.length)return cleanOcrText(data?.text)
+  if(!lines.length){
+    return cleanOcrText(data?.text)
+  }
 
-  const selected=lines.filter(line=>lineQuality(line))
+  const selected=selectMainLines(lines)
 
   const result=selected
     .map(line=>String(line.text||'').trim())
+    .filter(Boolean)
     .join('\n')
 
   return cleanOcrText(result)||cleanOcrText(data?.text)
@@ -532,7 +598,7 @@ function visualEmojiCandidates(data,width,height){
   }
 
   const stack=new Int32Array(total)
-  const found=new Set()
+  const found=[]
 
   for(let start=0;start<total;start++){
     if(!mask[start]||visited[start])continue
@@ -618,7 +684,8 @@ function visualEmojiCandidates(data,width,height){
     const yellow=hue>=38&&hue<=68
     const orange=hue>=15&&hue<38
 
-    // Corazón: silueta aproximadamente simétrica y estrecha abajo.
+    let emoji=null
+
     if(
       red&&
       ratio>.68&&ratio<1.45&&
@@ -626,44 +693,42 @@ function visualEmojiCandidates(data,width,height){
       topWidth>boxW*.30&&
       fill>.24&&fill<.88
     ){
-      found.add('❤️')
-      continue
-    }
-
-    // Cara amarilla: región compacta y casi circular.
-    if(
+      emoji='❤️'
+    }else if(
       yellow&&
       ratio>.78&&ratio<1.25&&
       fill>.48&&
       saturation>.48
     ){
-      found.add('😀')
-      continue
-    }
-
-    // Estrella: región amarilla irregular y menos compacta.
-    if(
+      emoji='😀'
+    }else if(
       yellow&&
       ratio>.65&&ratio<1.5&&
-      fill>.16&&fill<.53&&
+      fill>.16&&fill<.42&&
       boxW>=10&&boxH>=10
     ){
-      found.add('⭐')
-      continue
-    }
-
-    // Fuego: región naranja o rojiza, alargada verticalmente.
-    if(
+      emoji='⭐'
+    }else if(
       (orange||red)&&
       ratio>.45&&ratio<1.05&&
       fill>.22&&fill<.78&&
       boxH>=12
     ){
-      found.add('🔥')
+      emoji='🔥'
+    }
+
+    if(emoji){
+      found.push({
+        emoji,
+        x:(minX+maxX)/2,
+        y:(minY+maxY)/2,
+        width:boxW,
+        height:boxH
+      })
     }
   }
 
-  return [...found]
+  return found
 }
 
 async function detectVisualEmojis(src){
@@ -683,7 +748,11 @@ async function detectVisualEmojis(src){
 
     const ctx=canvas.getContext('2d',{willReadFrequently:true})
 
-    if(!ctx)return []
+    if(!ctx)return {
+      items:[],
+      width:canvas.width,
+      height:canvas.height
+    }
 
     ctx.drawImage(image,0,0,canvas.width,canvas.height)
 
@@ -693,29 +762,81 @@ async function detectVisualEmojis(src){
       canvas.height
     )
 
-    return visualEmojiCandidates(
-      frame.data,
-      canvas.width,
-      canvas.height
-    )
+    return {
+      items:visualEmojiCandidates(
+        frame.data,
+        canvas.width,
+        canvas.height
+      ),
+      width:canvas.width,
+      height:canvas.height
+    }
   }catch(e){
     console.warn('LENS visual emoji detection:',e)
-    return []
+
+    return {
+      items:[],
+      width:0,
+      height:0
+    }
   }
 }
 
-function mergeVisualEmojis(text,emojis){
+/* UNIR EMOJIS CON SU TEXTO CERCANO */
+
+function mergeVisualEmojis(text,visual,lines){
   const result=String(text||'').trim()
+  const emojis=visual?.items||[]
 
-  const missing=emojis.filter(emoji=>
-    !result.includes(emoji)
-  )
+  if(!emojis.length)return result
 
-  if(!missing.length)return result
+  const selected=selectMainLines(lines||[])
+  const output=result?result.split('\n'):[]
+  const used=new Set()
 
-  return result
-    ?result+'\n'+missing.join(' ')
-    :missing.join(' ')
+  for(const item of emojis){
+    const emoji=item.emoji
+
+    if(!emoji)continue
+
+    const alreadyIncluded=output.some(line=>line.includes(emoji))
+
+    if(alreadyIncluded)continue
+
+    let bestIndex=-1
+    let bestDistance=Infinity
+
+    if(selected.length&&visual.height){
+      selected.forEach((line,index)=>{
+        const box=line.bbox
+
+        if(!box)return
+
+        const centerY=((box.y0+box.y1)/2)
+        const normalizedY=centerY/2200
+        const emojiY=item.y/visual.height
+
+        const distance=Math.abs(normalizedY-emojiY)
+
+        if(distance<bestDistance){
+          bestDistance=distance
+          bestIndex=index
+        }
+      })
+    }
+
+    // Si el emoji está cerca de una línea, se agrega a esa línea.
+    // Si no se puede ubicar, se conserva al final.
+    if(bestIndex>=0&&bestDistance<.09&&output[bestIndex]!==undefined){
+      output[bestIndex]=output[bestIndex]+' '+emoji
+    }else{
+      output.push(emoji)
+    }
+
+    used.add(emoji)
+  }
+
+  return cleanOcrText(output.join('\n'))
 }
 
 /* PREPARACIÓN DE IMAGEN OCR */
@@ -837,12 +958,15 @@ export async function loadOcr(lang,onPct){
 
       let text=extractMainText(best)
 
-      // Detección visual independiente del reconocimiento de texto.
       const visualEmojis=await detectVisualEmojis(src)
 
       if(closed)throw new Error('OCR worker is closed')
 
-      text=mergeVisualEmojis(text,visualEmojis)
+      text=mergeVisualEmojis(
+        text,
+        visualEmojis,
+        best.lines||[]
+      )
 
       return {
         text,
@@ -856,7 +980,7 @@ export async function loadOcr(lang,onPct){
             text:word.text,
             confidence:word.confidence
           })),
-        visualEmojis
+        visualEmojis:(visualEmojis.items||[]).map(x=>x.emoji)
       }
     }
 
