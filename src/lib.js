@@ -20,10 +20,12 @@ const open=()=>{
 
     r.onsuccess=()=>{
       const d=r.result
+
       d.onversionchange=()=>{
         d.close()
         dbPromise=null
       }
+
       ok(d)
     }
 
@@ -71,8 +73,8 @@ export const db={
 export function thumb(src){
   const w=src.videoWidth||src.naturalWidth
   const h=src.videoHeight||src.naturalHeight
-  const c=document.createElement('canvas')
 
+  const c=document.createElement('canvas')
   c.width=320
   c.height=320*h/w
 
@@ -306,9 +308,11 @@ export async function loadTask(kind,runningMode='VIDEO'){
     return {
       task,
       HAND:v.GestureRecognizer.HAND_CONNECTIONS,
+
       close:()=>{
         if(closed)return
         closed=true
+
         try{
           task.close()
         }finally{
@@ -353,10 +357,12 @@ export async function loadClassifier(quality,onProgress){
 
           if(typeof info.progress==='number'){
             const progress=Math.round(info.progress)
+
             setStatus(id,{
               phase:progress>=100?'loading':'downloading',
               progress
             })
+
             onProgress?.(progress)
           }
 
@@ -388,6 +394,7 @@ export async function loadClassifier(quality,onProgress){
       close:async()=>{
         if(closed)return
         closed=true
+
         try{
           await p.dispose()
         }finally{
@@ -422,6 +429,7 @@ function cleanOcrText(value){
 
       if(!letters&&!numbers)return false
       if(symbols>letters+numbers+2)return false
+
       return true
     })
     .join('\n')
@@ -438,6 +446,7 @@ function lineQuality(line){
 
   if(!letters&&!digits)return false
   if(symbols>letters+digits+2)return false
+
   return true
 }
 
@@ -447,6 +456,7 @@ function extractMainText(data){
   if(!lines.length)return cleanOcrText(data?.text)
 
   const selected=lines.filter(line=>lineQuality(line))
+
   const result=selected
     .map(line=>String(line.text||'').trim())
     .join('\n')
@@ -599,6 +609,7 @@ export async function loadOcr(lang,onPct){
       close:async()=>{
         if(closed)return
         closed=true
+
         try{
           await w.terminate()
         }finally{
@@ -706,13 +717,46 @@ export function detectLanguage(text){
 let translator=null
 let translatorModel=''
 let translatorLoading=null
+let translatorQueue=Promise.resolve()
+
+const TRANSLATION_TIMEOUT=180000
+const INFERENCE_TIMEOUT=90000
+
+function withTimeout(promise,ms,message){
+  let timer
+
+  return Promise.race([
+    promise,
+    new Promise((_,reject)=>{
+      timer=setTimeout(
+        ()=>reject(new Error(message)),
+        ms
+      )
+    })
+  ]).finally(()=>clearTimeout(timer))
+}
+
+async function disposeTranslator(){
+  const old=translator
+
+  translator=null
+  translatorModel=''
+
+  if(old){
+    try{
+      await old.dispose?.()
+    }catch(e){
+      console.warn('LENS translator dispose:',e)
+    }
+  }
+}
 
 async function loadTranslator(source,target,onProgress){
   const key=source+'-'+target
   const model=TRANSLATION_MODELS[key]
 
   if(!model){
-    throw new Error('Idioma de traducción no compatible.')
+    throw new Error('Solo se admite traducción entre español e inglés.')
   }
 
   if(translator&&translatorModel===model){
@@ -721,14 +765,20 @@ async function loadTranslator(source,target,onProgress){
   }
 
   if(translatorLoading){
-    await translatorLoading.promise
+    await withTimeout(
+      translatorLoading,
+      TRANSLATION_TIMEOUT,
+      'La carga del traductor está tardando demasiado. Comprueba tu conexión e inténtalo otra vez.'
+    )
 
     if(translator&&translatorModel===model){
       onProgress?.(35)
       return translator
     }
+  }
 
-    return loadTranslator(source,target,onProgress)
+  if(translator&&translatorModel!==model){
+    await disposeTranslator()
   }
 
   const promise=(async()=>{
@@ -740,26 +790,34 @@ async function loadTranslator(source,target,onProgress){
     env.useBrowserCache=true
     env.useCustomCache=false
 
-    const instance=await pipeline(
-      'translation',
-      model,
-      {
-        dtype:'q8',
+    const instance=await withTimeout(
+      pipeline(
+        'translation',
+        model,
+        {
+          dtype:'q8',
 
-        progress_callback:info=>{
-          if(typeof info.progress==='number'){
-            const progress=Math.round(info.progress)
+          progress_callback:info=>{
+            if(info.status==='initiate'||info.status==='download'){
+              onProgress?.(5)
+            }
 
-            onProgress?.(
-              Math.min(34,Math.max(2,Math.round(progress*.34)))
-            )
-          }
+            if(typeof info.progress==='number'){
+              const progress=Math.round(info.progress)
 
-          if(info.status==='ready'){
-            onProgress?.(35)
+              onProgress?.(
+                Math.min(34,Math.max(5,Math.round(progress*.34)))
+              )
+            }
+
+            if(info.status==='ready'){
+              onProgress?.(35)
+            }
           }
         }
-      }
+      ),
+      TRANSLATION_TIMEOUT,
+      'No se pudo descargar el modelo de traducción a tiempo. Comprueba tu conexión.'
     )
 
     translator=instance
@@ -770,12 +828,12 @@ async function loadTranslator(source,target,onProgress){
     return instance
   })()
 
-  translatorLoading={model,promise}
+  translatorLoading=promise
 
   try{
     return await promise
   }finally{
-    if(translatorLoading?.promise===promise){
+    if(translatorLoading===promise){
       translatorLoading=null
     }
   }
@@ -795,29 +853,73 @@ function isDateOrTime(value){
 
 function splitTranslationText(text,max=220){
   const chunks=[]
-  const words=String(text||'').trim().split(/\s+/)
+  const sentences=String(text||'')
+    .replace(/\s+/g,' ')
+    .trim()
+    .split(/(?<=[.!?])\s+/)
 
   let current=''
 
-  for(const word of words){
-    if(!word)continue
+  for(const sentence of sentences){
+    if(sentence.length>max){
+      if(current){
+        chunks.push(current)
+        current=''
+      }
 
-    if(!current){
-      current=word
+      const words=sentence.split(/\s+/)
+      let part=''
+
+      for(const word of words){
+        if(!part){
+          part=word
+        }else if((part+' '+word).length<=max){
+          part+=' '+word
+        }else{
+          chunks.push(part)
+          part=word
+        }
+      }
+
+      if(part)chunks.push(part)
       continue
     }
 
-    if((current+' '+word).length<=max){
-      current+=' '+word
+    if(!current){
+      current=sentence
+    }else if((current+' '+sentence).length<=max){
+      current+=' '+sentence
     }else{
       chunks.push(current)
-      current=word
+      current=sentence
     }
   }
 
   if(current)chunks.push(current)
 
   return chunks
+}
+
+async function translateChunk(instance,text){
+  const result=await withTimeout(
+    instance(text,{
+      max_new_tokens:128,
+      num_beams:1,
+      do_sample:false
+    }),
+    INFERENCE_TIMEOUT,
+    'La traducción tardó demasiado. Prueba con un texto más corto.'
+  )
+
+  const translated=Array.isArray(result)
+    ?result[0]?.translation_text
+    :result?.translation_text
+
+  if(typeof translated!=='string'||!translated.trim()){
+    throw new Error('El traductor no devolvió un resultado válido.')
+  }
+
+  return translated.trim()
 }
 
 export async function translateText(text,source,target,onProgress){
@@ -832,127 +934,116 @@ export async function translateText(text,source,target,onProgress){
     throw new Error('Solo se admite traducción entre español e inglés.')
   }
 
-  onProgress?.(0)
+  const operation=async()=>{
+    onProgress?.(0)
 
-  const instance=await loadTranslator(
-    source,
-    target,
-    onProgress
-  )
-
-  if(!instance){
-    throw new Error('No se pudo iniciar el traductor.')
-  }
-
-  const paragraphs=input.split(/\n+/)
-  const jobs=[]
-
-  for(const paragraph of paragraphs){
-    const part=paragraph.trim()
-
-    if(!part){
-      jobs.push({type:'empty',value:''})
-      continue
-    }
-
-    if(isDateOrTime(part)){
-      jobs.push({type:'keep',value:part})
-      continue
-    }
-
-    const chunks=splitTranslationText(part)
-
-    for(let i=0;i<chunks.length;i++){
-      jobs.push({
-        type:'translate',
-        value:chunks[i],
-        last:i===chunks.length-1
-      })
-    }
-  }
-
-  const total=jobs.filter(x=>x.type==='translate').length
-
-  if(!total){
-    onProgress?.(100)
-    return input
-  }
-
-  const output=[]
-  let completed=0
-  let paragraphResult=[]
-
-  for(const job of jobs){
-    if(job.type==='empty'){
-      if(paragraphResult.length){
-        output.push(paragraphResult.join(' '))
-        paragraphResult=[]
-      }
-      output.push('')
-      continue
-    }
-
-    if(job.type==='keep'){
-      if(paragraphResult.length){
-        output.push(paragraphResult.join(' '))
-        paragraphResult=[]
-      }
-      output.push(job.value)
-      continue
-    }
-
-    let result
-
-    try{
-      result=await instance(job.value,{
-        max_new_tokens:128,
-        num_beams:1,
-        do_sample:false
-      })
-    }catch(error){
-      throw new Error(
-        'No se pudo traducir el texto. Comprueba tu conexión y vuelve a intentarlo.'
-      )
-    }
-
-    const translated=Array.isArray(result)
-      ?result[0]?.translation_text
-      :result?.translation_text
-
-    if(typeof translated!=='string'||!translated.trim()){
-      throw new Error('El traductor no devolvió un resultado válido.')
-    }
-
-    paragraphResult.push(translated.trim())
-    completed++
-
-    onProgress?.(
-      Math.min(
-        99,
-        35+Math.round((completed/total)*64)
-      )
+    const instance=await loadTranslator(
+      source,
+      target,
+      onProgress
     )
 
-    if(job.last){
-      output.push(paragraphResult.join(' '))
-      paragraphResult=[]
+    if(!instance){
+      throw new Error('No se pudo iniciar el traductor.')
     }
+
+    const paragraphs=input.split(/\n+/)
+    const jobs=[]
+
+    for(const paragraph of paragraphs){
+      const part=paragraph.trim()
+
+      if(!part){
+        jobs.push({type:'empty',value:''})
+        continue
+      }
+
+      if(isDateOrTime(part)){
+        jobs.push({type:'keep',value:part})
+        continue
+      }
+
+      const chunks=splitTranslationText(part)
+
+      for(const chunk of chunks){
+        jobs.push({
+          type:'translate',
+          value:chunk
+        })
+      }
+    }
+
+    const total=jobs.filter(x=>x.type==='translate').length
+
+    if(!total){
+      onProgress?.(100)
+      return input
+    }
+
+    const output=[]
+    let completed=0
+    let paragraphResult=[]
+
+    for(const job of jobs){
+      if(job.type==='empty'){
+        if(paragraphResult.length){
+          output.push(paragraphResult.join(' '))
+          paragraphResult=[]
+        }
+
+        output.push('')
+        continue
+      }
+
+      if(job.type==='keep'){
+        if(paragraphResult.length){
+          output.push(paragraphResult.join(' '))
+          paragraphResult=[]
+        }
+
+        output.push(job.value)
+        continue
+      }
+
+      const translated=await translateChunk(
+        instance,
+        job.value
+      )
+
+      paragraphResult.push(translated)
+      completed++
+
+      onProgress?.(
+        Math.min(
+          99,
+          35+Math.round((completed/total)*64)
+        )
+      )
+    }
+
+    if(paragraphResult.length){
+      output.push(paragraphResult.join(' '))
+    }
+
+    const finalText=output.join('\n').trim()
+
+    if(!finalText){
+      throw new Error('No se pudo generar la traducción.')
+    }
+
+    onProgress?.(100)
+
+    return finalText
   }
 
-  if(paragraphResult.length){
-    output.push(paragraphResult.join(' '))
-  }
+  const current=translatorQueue.then(operation,operation)
 
-  const finalText=output.join('\n').trim()
+  translatorQueue=current.catch(()=>{})
 
-  if(!finalText){
-    throw new Error('No se pudo generar la traducción.')
-  }
-
-  onProgress?.(100)
-
-  return finalText
+  return current
 }
+
+/* VERIFY */
 
 export async function verify(id){
   const c=document.createElement('canvas')
