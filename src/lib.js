@@ -1,4 +1,3 @@
-
 import {createContext,useContext} from 'react'
 
 export const App=createContext()
@@ -699,60 +698,91 @@ export async function loadOcr(lang,onPct){
   }
 }
 
-/* Detección aproximada del idioma */
+/* Detección de idioma mejorada */
 
 export function detectLanguage(text){
-  const value=String(text||'').toLowerCase()
+  const value=String(text||'')
+    .toLowerCase()
+    .normalize('NFC')
 
   if(!value.trim()){
-    return {
-      language:'spa',
-      confidence:0
-    }
+    return {language:'spa',confidence:0}
   }
 
   const words=value.match(/\p{L}+/gu)||[]
+  const has=word=>words.includes(word)
+
+  const spanishWords=[
+    'el','la','los','las','de','del','que','y','en',
+    'un','una','es','por','para','con','como','está',
+    'son','pero','más','también','este','esta','así',
+    'cómo','tú','yo','nos','ella','él','ellos','ellas',
+    'mi','tu','su','sus','se','me','te','lo','le',
+    'a','al','si','sí','porque','cuando','donde',
+    'acostumbramos','somos','era','fue','ser','estar'
+  ]
+
+  const englishWords=[
+    'the','and','that','this','is','are','was','were',
+    'of','to','in','for','with','you','your','it',
+    'not','on','from','have','has','will','what',
+    'how','who','where','when','they','we','he',
+    'she','them','their','because','but','can'
+  ]
+
+  const portugueseWords=[
+    'não','uma','umas','os','as','do','da','dos',
+    'das','com','está','são','você','vocês','mais'
+  ]
+
+  const frenchWords=[
+    'le','la','les','des','une','un','est','sont',
+    'et','pour','avec','dans','pas','vous','sur',
+    'mais','cette','ce','qui'
+  ]
 
   const count=list=>words.filter(w=>list.includes(w)).length
 
-  const scores={
-    spa:count([
-      'el','la','los','las','de','del','que','y','en',
-      'un','una','es','por','para','con','como','está',
-      'son','pero','más','también','este','esta'
-    ]),
-    eng:count([
-      'the','and','that','this','is','are','was','were',
-      'of','to','in','for','with','you','your','it',
-      'not','on','from','have','has','will','what'
-    ]),
-    por:count([
-      'não','uma','umas','os','as','que','de','do','da',
-      'para','com','está','são','por','mais','você'
-    ]),
-    fra:count([
-      'le','la','les','des','une','un','est','sont',
-      'et','pour','avec','dans','que','pas','vous',
-      'sur','mais','ce','cette'
-    ])
+  let spa=count(spanishWords)
+  let eng=count(englishWords)
+  let por=count(portugueseWords)
+  let fra=count(frenchWords)
+
+  if(/[áéíóúñ¿¡]/i.test(value)){
+    spa+=2
   }
+
+  if([
+    'así','cómo','tú','ella','nos','acostumbramos'
+  ].some(has)){
+    spa+=3
+  }
+
+  const scores={spa,eng,por,fra}
 
   const ranked=Object.entries(scores)
     .sort((a,b)=>b[1]-a[1])
 
   const [language,score]=ranked[0]
-  const total=ranked.reduce((sum,item)=>sum+item[1],0)
+  const second=ranked[1][1]
 
   if(score===0){
+    return {language:'spa',confidence:.15}
+  }
+
+  if(language!=='spa'&&spa>=score-1){
     return {
       language:'spa',
-      confidence:.15
+      confidence:.65
     }
   }
 
   return {
     language,
-    confidence:Math.min(.99,score/Math.max(1,total))
+    confidence:Math.min(
+      .99,
+      score/Math.max(1,score+second)
+    )
   }
 }
 
