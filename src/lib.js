@@ -588,8 +588,8 @@ function selectMainLines(lines){
 
       if(isPunctuation){
         return (
-          distance.vertical<=Math.max(maxHeight*.8,other.height)&&
-          distance.horizontal<=Math.max(other.width*.5,maxHeight*2)
+          distance.vertical<=Math.max(maxHeight*2.5,other.height*3)&&
+          distance.horizontal<=Math.max(other.width*.8,maxHeight*2)
         )
       }
 
@@ -648,11 +648,33 @@ function extractMainText(data){
 
   const selected=selectMainLines(lines)
 
-  return selected
+  const result=selected
     .map(line=>cleanOcrLine(line.text||''))
     .filter(Boolean)
-    .join('\n')
-    .trim()
+
+  /*
+   * Recupera puntuación aislada que Tesseract
+   * haya incluido en data.text pero no en data.lines.
+   */
+  const rawLines=cleanOcrText(data?.text)
+    .split('\n')
+    .filter(Boolean)
+
+  const hasPunctuation=result.some(line=>
+    /^[.…·•⋯]{1,20}$/.test(line)
+  )
+
+  if(!hasPunctuation){
+    const rawPunctuation=rawLines.filter(line=>
+      /^[.…·•⋯]{1,20}$/.test(line)
+    )
+
+    if(rawPunctuation.length){
+      result.push(rawPunctuation[0])
+    }
+  }
+
+  return result.join('\n').trim()
 }
 
 /* PREPARACIÓN DE IMAGEN OCR */
