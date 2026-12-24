@@ -712,7 +712,7 @@ export function detectLanguage(text){
   }
 }
 
-/* TRADUCCIÓN ESPAÑOL ↔ INGLÉS */
+/* TRADUCCIÓN OPTIMIZADA */
 
 let translator=null
 let translatorModel=''
@@ -720,7 +720,7 @@ let translatorLoading=null
 let translatorQueue=Promise.resolve()
 
 const TRANSLATION_TIMEOUT=180000
-const INFERENCE_TIMEOUT=90000
+const INFERENCE_TIMEOUT=60000
 
 function withTimeout(promise,ms,message){
   let timer
@@ -768,7 +768,7 @@ async function loadTranslator(source,target,onProgress){
     await withTimeout(
       translatorLoading,
       TRANSLATION_TIMEOUT,
-      'La carga del traductor está tardando demasiado. Comprueba tu conexión e inténtalo otra vez.'
+      'La carga del traductor está tardando demasiado. Comprueba tu conexión.'
     )
 
     if(translator&&translatorModel===model){
@@ -851,12 +851,18 @@ function isDateOrTime(value){
   )
 }
 
-function splitTranslationText(text,max=220){
+/* Textos cortos: una sola inferencia */
+function splitTranslationText(text,max=600){
+  const value=String(text||'').replace(/[ \t]+/g,' ').trim()
+
+  if(!value)return []
+
+  if(value.length<=max){
+    return [value]
+  }
+
   const chunks=[]
-  const sentences=String(text||'')
-    .replace(/\s+/g,' ')
-    .trim()
-    .split(/(?<=[.!?])\s+/)
+  const sentences=value.split(/(?<=[.!?])\s+/)
 
   let current=''
 
@@ -901,9 +907,14 @@ function splitTranslationText(text,max=220){
 }
 
 async function translateChunk(instance,text){
+  const maxTokens=Math.min(
+    256,
+    Math.max(64,Math.ceil(text.length*.9))
+  )
+
   const result=await withTimeout(
     instance(text,{
-      max_new_tokens:128,
+      max_new_tokens:maxTokens,
       num_beams:1,
       do_sample:false
     }),
