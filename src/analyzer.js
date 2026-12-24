@@ -1,21 +1,27 @@
 
-import { YOLO } from '@ultralytics/yolo'
 import {
   AutoProcessor,
   AutoModelForVision2Seq,
-  load_image
+  load_image,
+  env
 } from '@huggingface/transformers'
 
-import { translateText } from './lib'
+import {YOLO} from '@ultralytics/yolo'
+import {translateText} from './lib'
 
 const YOLO_URL =
   'https://huggingface.co/unileon-robotics/YOLO26-ONNX/resolve/main/yolo26n.onnx'
 
-const VLM_ID = 'HuggingFaceTB/SmolVLM-256M-Instruct'
+const VLM_ID='HuggingFaceTB/SmolVLM-256M-Instruct'
 
-let detector = null
-let detectorPromise = null
-let descriptionPromise = null
+let detector=null
+let detectorPromise=null
+let descriptionPromise=null
+
+// Reducir el uso de CPU de WASM.
+try{
+  env.backends.onnx.wasm.numThreads=1
+}catch{}
 
 async function getDetector(){
   if(detector)return detector
@@ -77,46 +83,114 @@ export async function detectObjects(image){
   return model.predict(image)
 }
 
+// Redimensionar la imagen antes de enviarla al modelo.
+async function resizeForVision(image,maxSide=512){
+  let bitmap=null
+
+  try{
+    const response=await fetch(image)
+
+    if(!response.ok){
+      throw new Error('No se pudo leer la fotografía.')
+    }
+
+    const blob=await response.blob()
+    bitmap=await createImageBitmap(blob)
+
+    const scale=Math.min(
+      1,
+      maxSide/Math.max(bitmap.width,bitmap.height)
+    )
+
+    const width=Math.max(1,Math.round(bitmap.width*scale))
+    const height=Math.max(1,Math.round(bitmap.height*scale))
+
+    const canvas=document.createElement('canvas')
+    canvas.width=width
+    canvas.height=height
+
+    const context=canvas.getContext('2d')
+
+    if(!context){
+      throw new Error('No se pudo preparar la imagen.')
+    }
+
+    context.drawImage(bitmap,0,0,width,height)
+
+    const resized=await new Promise(resolve=>{
+      canvas.toBlob(resolve,'image/jpeg',0.78)
+    })
+
+    canvas.width=1
+    canvas.height=1
+
+    if(!resized){
+      throw new Error('No se pudo comprimir la imagen.')
+    }
+
+    return URL.createObjectURL(resized)
+
+  }finally{
+    bitmap?.close()
+  }
+}
+
 async function generateImageText(
   image,
   instruction,
   onProgress,
-  maxTokens=320
+  maxTokens=256,
+  resize=false
 ){
   const {processor,model}=await getDescriptionModel(onProgress)
 
-  const inputImage=await load_image(image)
+  let preparedImage=image
+  let temporaryUrl=false
 
-  const messages=[{
-    role:'user',
-    content:[
-      {type:'image',image:inputImage},
-      {type:'text',text:instruction}
-    ]
-  }]
+  try{
+    if(resize){
+      preparedImage=await resizeForVision(image,512)
+      temporaryUrl=preparedImage!==image
+    }
 
-  const prompt=processor.apply_chat_template(
-    messages,
-    {add_generation_prompt:true}
-  )
+    const inputImage=await load_image(preparedImage)
 
-  const inputs=await processor(
-    prompt,
-    {images:inputImage}
-  )
+    const messages=[{
+      role:'user',
+      content:[
+        {type:'image',image:inputImage},
+        {type:'text',text:instruction}
+      ]
+    }]
 
-  const output=await model.generate({
-    ...inputs,
-    max_new_tokens:maxTokens,
-    do_sample:false
-  })
+    const prompt=processor.apply_chat_template(
+      messages,
+      {add_generation_prompt:true}
+    )
 
-  const decoded=processor.batch_decode(
-    output,
-    {skip_special_tokens:true}
-  )
+    const inputs=await processor(
+      prompt,
+      {images:inputImage}
+    )
 
-  return decoded?.[0]||''
+    const output=await model.generate({
+      ...inputs,
+      max_new_tokens:maxTokens,
+      do_sample:false
+    })
+
+    const decoded=processor.batch_decode(
+      output,
+      {skip_special_tokens:true}
+    )
+
+    return decoded?.[0]||''
+
+  }finally{
+    if(temporaryUrl){
+      URL.revokeObjectURL(preparedImage)
+    }
+  }
 }
 
 export async function describeImage(image,onProgress){
@@ -130,7 +204,8 @@ Do not invent details.
     image,
     prompt,
     onProgress,
-    180
+    180,
+    false
   )
 
   return translateText(text)
@@ -174,7 +249,8 @@ function safeField(value){
     lower==='n/a'||
     lower==='null'||
     lower==='desconocido'||
-    lower==='no reconocido'
+    lower==='no reconocido'||
+    lower==='no reconocido(a)'
   ){
     return UNKNOWN
   }
@@ -184,68 +260,39 @@ function safeField(value){
 
 export async function identifyImage(image,onProgress){
   const instruction=`
-Analiza esta fotografía como un especialista en identificación visual.
+Identifica UNA sola cosa principal de la fotografía.
 
-Identifica principalmente UNA sola cosa: el elemento más importante y visible.
+Clasifica como: Planta, Animal, Insecto u Objeto.
 
-Primero determina su categoría:
-"Planta", "Animal", "Insecto" u "Objeto".
+Completa los campos que correspondan:
 
-Después completa los campos que correspondan.
+Planta: nombre común, nombre científico, familia botánica, origen o hábitat, características y cuidados.
 
-Si es una PLANTA:
-- nombre común
-- nombre científico
-- familia botánica
-- origen o hábitat
-- características visibles y generales
-- cuidados básicos
+Animal o insecto: nombre común, nombre científico, familia, hábitat, alimentación, comportamiento y características.
 
-Si es un ANIMAL o INSECTO:
-- nombre común
-- nombre científico
-- familia
-- hábitat
-- alimentación
-- comportamiento
-- características
+Objeto: nombre, tipo, marca, modelo, material, función y características.
 
-Si es un OBJETO:
-- nombre
-- tipo
-- marca, únicamente si es visible y reconocible
-- modelo, únicamente si es visible y reconocible
-- material
-- función
-- características
+No inventes datos. Si no reconoces un dato, escribe exactamente "No reconocido(a)".
 
-No inventes marcas, modelos, especies ni datos.
-No confundas una posibilidad con una identificación segura.
-Si no puedes identificar un dato, escribe exactamente "No reconocido(a)".
+Escribe en español natural y con frases breves.
+Devuelve solamente JSON válido. Todos los valores son cadenas.
 
-La descripción debe estar en español natural del Perú.
-Usa frases breves, claras y útiles.
-
-Devuelve ÚNICAMENTE un objeto JSON válido.
-Todos los valores deben ser cadenas de texto.
-
-Formato:
 {
-  "category": "",
-  "name": "",
-  "scientificName": "",
-  "family": "",
-  "type": "",
-  "brand": "",
-  "model": "",
-  "originHabitat": "",
-  "material": "",
-  "function": "",
-  "diet": "",
-  "behavior": "",
-  "characteristics": "",
-  "care": "",
-  "description": ""
+"category":"",
+"name":"",
+"scientificName":"",
+"family":"",
+"type":"",
+"brand":"",
+"model":"",
+"originHabitat":"",
+"material":"",
+"function":"",
+"diet":"",
+"behavior":"",
+"characteristics":"",
+"care":"",
+"description":""
 }
 `
 
@@ -253,7 +300,8 @@ Formato:
     image,
     instruction,
     onProgress,
-    320
+    256,
+    true
   )
 
   const parsed=extractJSON(raw)
