@@ -828,3 +828,80 @@ nav.bottom-nav a *{
     transform:translate3d(0,0,0);
   }
 }
+
+/* LENS AI — BOTONES AMARILLO PATITO */
+
+.hero .btn.primary,
+.grid .card {
+  background:
+    linear-gradient(
+      135deg,
+      rgba(255, 218, 139, .32),
+      rgba(255, 184, 112, .20)
+    ) !important;
+
+  border: 1px solid rgba(255, 211, 145, .58);
+  box-shadow:
+    inset 0 1px 2px rgba(255,255,255,.48),
+    inset 0 -1px 2px rgba(255,185,100,.12),
+    0 8px 28px rgba(255,174,91,.10),
+    0 12px 35px rgba(0,0,0,.20);
+  
+  backdrop-filter: blur(24px) saturate(170%);
+  -webkit-backdrop-filter: blur(24px) saturate(170%);
+}
+
+.hero .btn.primary {
+  color: #fff9ed !important;
+}
+
+.grid .card > svg {
+  color: #ffd58c !important;
+  filter: drop-shadow(0 0 9px rgba(255,190,105,.45));
+}
+
+.grid .card:hover,
+.hero .btn.primary:hover {
+  background:
+    linear-gradient(
+      135deg,
+      rgba(255, 224, 157, .48),
+      rgba(255, 174, 105, .32)
+    ) !important;
+
+  border-color: rgba(255,220,165,.85);
+  box-shadow:
+    inset 0 1px 3px rgba(255,255,255,.6),
+    0 0 25px rgba(255,190,105,.20),
+    0 15px 40px rgba(0,0,0,.25);
+}
+
+.grid .card:before {
+  background: linear-gradient(
+    135deg,
+    rgba(255,255,255,.22),
+    transparent 45%
+  );
+}
+
+/* MODO CLARO */
+:root[data-theme=light] .hero .btn.primary,
+:root[data-theme=light] .grid .card {
+  background:
+    linear-gradient(
+      135deg,
+      rgba(255,219,145,.55),
+      rgba(255,185,117,.35)
+    ) !important;
+
+  border-color: rgba(224,160,85,.48);
+  color: #49351f !important;
+  box-shadow:
+    inset 0 1px 2px rgba(255,255,255,.8),
+    0 10px 30px rgba(195,135,65,.12);
+}
+
+:root[data-theme=light] .grid .card > svg {
+  color: #c88738 !important;
+  filter: drop-shadow(0 0 7px rgba(255,190,100,.4));
+}
