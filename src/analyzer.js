@@ -18,15 +18,11 @@ let detector = null
 let detectorPromise = null
 let descriptionPromise = null
 
-// Reducir el uso de CPU de WASM.
 try {
   env.backends.onnx.wasm.numThreads = 1
 } catch {}
 
-// ==============================
 // YOLO
-// ==============================
-
 async function getDetector() {
   if (detector) return detector
 
@@ -56,18 +52,13 @@ export async function detectObjects(image) {
   return model.predict(image)
 }
 
-// ==============================
-// MODELO SmolVLM
-// ==============================
-
+// Cargar SmolVLM una sola vez
 async function getDescriptionModel(onProgress) {
   if (!descriptionPromise) {
     descriptionPromise = (async () => {
       const processor = await AutoProcessor.from_pretrained(
         VLM_ID,
-        {
-          progress_callback: onProgress
-        }
+        {progress_callback: onProgress}
       )
 
       const model = await AutoModelForVision2Seq.from_pretrained(
@@ -93,11 +84,8 @@ async function getDescriptionModel(onProgress) {
   return descriptionPromise
 }
 
-// ==============================
-// REDIMENSIONAR IMAGEN
-// ==============================
-
-async function resizeForVision(image, maxSide = 512) {
+// Reducir tamaño de imagen para el celular
+async function resizeForVision(image, maxSide = 320) {
   let bitmap = null
 
   try {
@@ -115,15 +103,8 @@ async function resizeForVision(image, maxSide = 512) {
       maxSide / Math.max(bitmap.width, bitmap.height)
     )
 
-    const width = Math.max(
-      1,
-      Math.round(bitmap.width * scale)
-    )
-
-    const height = Math.max(
-      1,
-      Math.round(bitmap.height * scale)
-    )
+    const width = Math.max(1, Math.round(bitmap.width * scale))
+    const height = Math.max(1, Math.round(bitmap.height * scale))
 
     const canvas = document.createElement('canvas')
     canvas.width = width
@@ -135,20 +116,10 @@ async function resizeForVision(image, maxSide = 512) {
       throw new Error('No se pudo preparar la imagen.')
     }
 
-    context.drawImage(
-      bitmap,
-      0,
-      0,
-      width,
-      height
-    )
+    context.drawImage(bitmap, 0, 0, width, height)
 
     const resized = await new Promise(resolve => {
-      canvas.toBlob(
-        resolve,
-        'image/jpeg',
-        0.78
-      )
+      canvas.toBlob(resolve, 'image/jpeg', 0.70)
     })
 
     canvas.width = 1
@@ -165,15 +136,12 @@ async function resizeForVision(image, maxSide = 512) {
   }
 }
 
-// ==============================
-// GENERACIÓN DE TEXTO E IMAGEN
-// ==============================
-
+// Generación de texto
 async function generateImageText(
   image,
   instruction,
   onProgress,
-  maxTokens = 256,
+  maxTokens = 128,
   resize = false
 ) {
   const {processor, model} =
@@ -184,7 +152,7 @@ async function generateImageText(
 
   try {
     if (resize) {
-      preparedImage = await resizeForVision(image, 512)
+      preparedImage = await resizeForVision(image, 320)
       temporaryUrl = preparedImage !== image
     }
 
@@ -193,18 +161,11 @@ async function generateImageText(
     const messages = [{
       role: 'user',
       content: [
-        {
-          type: 'image',
-          image: inputImage
-        },
-        {
-          type: 'text',
-          text: instruction
-        }
+        {type: 'image'},
+        {type: 'text', text: instruction}
       ]
     }]
 
-    // Preparar el texto del chat.
     const prompt = processor.apply_chat_template(
       messages,
       {
@@ -213,12 +174,15 @@ async function generateImageText(
       }
     )
 
-    // IMPORTANTE:
-    // Las imágenes se pasan como un array.
     const inputs = await processor(
       prompt,
       [inputImage]
     )
+
+    // Dar oportunidad a la interfaz de actualizarse.
+    onProgress?.({status: 'generating'})
+
+    await new Promise(resolve => setTimeout(resolve, 50))
 
     const output = await model.generate({
       ...inputs,
@@ -228,9 +192,7 @@ async function generateImageText(
 
     const decoded = processor.batch_decode(
       output,
-      {
-        skip_special_tokens: true
-      }
+      {skip_special_tokens: true}
     )
 
     return decoded?.[0] || ''
@@ -242,14 +204,11 @@ async function generateImageText(
   }
 }
 
-// ==============================
-// DESCRIPCIÓN GENERAL
-// ==============================
-
+// Image Analyzer: conservar descripción general
 export async function describeImage(image, onProgress) {
   const prompt = `
 Describe the main objects in this image.
-Explain their visible characteristics clearly.
+Explain their visible characteristics.
 Do not invent details.
 `
 
@@ -264,10 +223,7 @@ Do not invent details.
   return translateText(text)
 }
 
-// ==============================
-// IDENTIFICACIÓN VISION AI
-// ==============================
-
+// Vision AI
 const UNKNOWN = 'No reconocido(a)'
 
 function extractJSON(text) {
@@ -281,23 +237,17 @@ function extractJSON(text) {
   const start = cleaned.indexOf('{')
   const end = cleaned.lastIndexOf('}')
 
-  if (start < 0 || end <= start) {
-    return null
-  }
+  if (start < 0 || end <= start) return null
 
   try {
-    return JSON.parse(
-      cleaned.slice(start, end + 1)
-    )
+    return JSON.parse(cleaned.slice(start, end + 1))
   } catch {
     return null
   }
 }
 
 function safeField(value) {
-  if (typeof value !== 'string') {
-    return UNKNOWN
-  }
+  if (typeof value !== 'string') return UNKNOWN
 
   const result = value.trim()
 
@@ -323,47 +273,47 @@ function safeField(value) {
 
 export async function identifyImage(image, onProgress) {
   const instruction = `
-Identifica UNA sola cosa principal de la fotografía.
+Identifica el elemento principal de esta fotografía.
 
-Clasifica como: Planta, Animal, Insecto u Objeto.
+Categoría: Planta, Animal, Insecto u Objeto.
 
-Completa los campos que correspondan:
+Devuelve JSON válido, únicamente.
+Usa español y respuestas breves.
+No inventes información.
+Si no reconoces un dato escribe "No reconocido(a)".
 
-Planta:
-nombre común, nombre científico, familia botánica,
-origen o hábitat, características y cuidados.
+Campos:
+category, name, scientificName, family, type,
+brand, model, originHabitat, material, function,
+diet, behavior, characteristics, care, description.
 
-Animal o insecto:
-nombre común, nombre científico, familia,
-hábitat, alimentación, comportamiento y características.
+Para plantas prioriza nombre, especie, familia,
+hábitat, características y cuidados.
 
-Objeto:
-nombre, tipo, marca, modelo, material,
-función y características.
+Para animales e insectos prioriza nombre, especie,
+familia, hábitat, alimentación y comportamiento.
 
-No inventes datos.
-Si no reconoces un dato, escribe exactamente "No reconocido(a)".
+Para objetos prioriza nombre, tipo, marca,
+modelo, material y función.
 
-Escribe en español natural y con frases breves.
-Devuelve solamente JSON válido.
 Todos los valores deben ser cadenas.
 
 {
-  "category": "",
-  "name": "",
-  "scientificName": "",
-  "family": "",
-  "type": "",
-  "brand": "",
-  "model": "",
-  "originHabitat": "",
-  "material": "",
-  "function": "",
-  "diet": "",
-  "behavior": "",
-  "characteristics": "",
-  "care": "",
-  "description": ""
+"category":"",
+"name":"",
+"scientificName":"",
+"family":"",
+"type":"",
+"brand":"",
+"model":"",
+"originHabitat":"",
+"material":"",
+"function":"",
+"diet":"",
+"behavior":"",
+"characteristics":"",
+"care":"",
+"description":""
 }
 `
 
@@ -371,15 +321,19 @@ Todos los valores deben ser cadenas.
     image,
     instruction,
     onProgress,
-    256,
+    128,
     true
   )
 
   const parsed = extractJSON(raw)
 
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+  if (
+    !parsed ||
+    typeof parsed !== 'object' ||
+    Array.isArray(parsed)
+  ) {
     throw new Error(
-      'El modelo no pudo generar una identificación válida. Intenta con otra fotografía más clara.'
+      'No se pudo completar la identificación. Prueba con otra fotografía.'
     )
   }
 
@@ -401,10 +355,6 @@ Todos los valores deben ser cadenas.
     description: safeField(parsed.description)
   }
 }
-
-// ==============================
-// CERRAR ANALIZADOR
-// ==============================
 
 export function closeAnalyzer() {
   if (detector) {
