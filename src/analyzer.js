@@ -258,98 +258,33 @@ function detectCategory(label) {
   const value = label.toLowerCase().replace(/_/g, ' ')
 
   const plantWords = [
-    'daisy',
-    'yellow lady',
-    'rose',
-    'sunflower',
-    'orchid',
-    'tulip',
-    'corn',
-    'rapeseed',
-    'acorn',
-    'hip',
-    'banana',
-    'lemon',
-    'orange',
-    'strawberry',
-    'pineapple',
-    'fig',
-    'jackfruit',
-    'pomegranate',
-    'broccoli',
-    'cauliflower',
-    'cucumber',
-    'bell pepper',
-    'mushroom'
+    'daisy', 'yellow lady', 'rose', 'sunflower',
+    'orchid', 'tulip', 'corn', 'rapeseed',
+    'acorn', 'hip', 'banana', 'lemon', 'orange',
+    'strawberry', 'pineapple', 'fig', 'jackfruit',
+    'pomegranate', 'broccoli', 'cauliflower',
+    'cucumber', 'bell pepper', 'mushroom'
   ]
 
   const insectWords = [
-    'bee',
-    'ant',
-    'butterfly',
-    'monarch',
-    'ladybug',
-    'grasshopper',
-    'cricket',
-    'cockroach',
-    'dragonfly',
-    'damselfly',
-    'mantis',
-    'mosquito',
-    'fly',
-    'wasp',
-    'hornet',
-    'beetle',
-    'moth',
-    'caterpillar'
+    'bee', 'ant', 'butterfly', 'monarch',
+    'ladybug', 'grasshopper', 'cricket',
+    'cockroach', 'dragonfly', 'damselfly',
+    'mantis', 'mosquito', 'fly', 'wasp',
+    'hornet', 'beetle', 'moth', 'caterpillar'
   ]
 
   const animalWords = [
-    'dog',
-    'cat',
-    'bird',
-    'fish',
-    'horse',
-    'cow',
-    'sheep',
-    'goat',
-    'pig',
-    'rabbit',
-    'hamster',
-    'mouse',
-    'rat',
-    'elephant',
-    'lion',
-    'tiger',
-    'bear',
-    'monkey',
-    'gorilla',
-    'snake',
-    'lizard',
-    'turtle',
-    'frog',
-    'toad',
-    'crocodile',
-    'alligator',
-    'whale',
-    'dolphin',
-    'shark',
-    'penguin',
-    'eagle',
-    'owl',
-    'parrot',
-    'flamingo',
-    'fox',
-    'wolf',
-    'deer',
-    'zebra',
-    'giraffe',
-    'kangaroo',
-    'panda',
-    'leopard',
-    'cheetah',
-    'otter',
-    'squirrel'
+    'dog', 'cat', 'bird', 'fish', 'horse',
+    'cow', 'sheep', 'goat', 'pig', 'rabbit',
+    'hamster', 'mouse', 'rat', 'elephant',
+    'lion', 'tiger', 'bear', 'monkey', 'gorilla',
+    'snake', 'lizard', 'turtle', 'frog', 'toad',
+    'crocodile', 'alligator', 'whale', 'dolphin',
+    'shark', 'penguin', 'eagle', 'owl', 'parrot',
+    'flamingo', 'fox', 'wolf', 'deer', 'zebra',
+    'giraffe', 'kangaroo', 'panda', 'leopard',
+    'cheetah', 'otter', 'squirrel'
   ]
 
   if (plantWords.some(word => value.includes(word))) {
@@ -367,6 +302,7 @@ function detectCategory(label) {
   return 'Objeto'
 }
 
+// Vision AI
 export async function identifyImage(image, onProgress) {
   const model = await getClassifier(onProgress)
 
@@ -394,13 +330,8 @@ export async function identifyImage(image, onProgress) {
     )
   }
 
-  if (best.score < 0.08) {
-    throw new Error(
-      'No se pudo reconocer claramente el elemento de la fotografía.'
-    )
-  }
-
   const category = detectCategory(best.label)
+
   const translatedName = await translateText(
     best.label.replace(/_/g, ' ')
   )
