@@ -408,10 +408,21 @@ export async function loadClassifier(quality,onProgress){
   }
 }
 
-/* OCR — TEXTO PRINCIPAL Y EMOJIS */
+/* OCR — SELECCIÓN DEL TEXTO PRINCIPAL */
 
 function countOcrEmoji(value){
   return (String(value||'').match(/\p{Extended_Pictographic}/gu)||[]).length
+}
+
+function cleanOcrLine(value){
+  return String(value||'')
+    .normalize('NFC')
+    // Elimina iconos de advertencia y símbolos que suelen generar ruido.
+    .replace(/[⚠⛔🚫❗‼⁉☢☣🔞🚷🚯🚱🚳🚭🔺🔻]/gu,' ')
+    // Conserva letras, números, puntuación y emojis reconocibles.
+    .replace(/[^\p{L}\p{N}\p{M}\p{P}\p{S}\s\u200D\uFE0F]/gu,' ')
+    .replace(/[ \t]{2,}/g,' ')
+    .trim()
 }
 
 function cleanOcrText(value){
@@ -419,27 +430,21 @@ function cleanOcrText(value){
     .normalize('NFC')
     .replace(/\r/g,'')
     .split('\n')
-    .map(line=>line
-      .replace(/[^\p{L}\p{N}\p{M}\p{P}\p{S}\s\u200D\uFE0F]/gu,' ')
-      .replace(/[ \t]{2,}/g,' ')
-      .trim()
-    )
+    .map(cleanOcrLine)
     .filter(line=>{
       if(!line)return false
 
       const letters=(line.match(/\p{L}/gu)||[]).length
       const numbers=(line.match(/\p{N}/gu)||[]).length
+
+      // Un emoji aislado o un símbolo suelto no es texto principal.
+      if(!letters&&!numbers)return false
+
       const emojis=countOcrEmoji(line)
-
-      if(!letters&&!numbers&&!emojis)return false
-
       const withoutEmoji=line.replace(/\p{Extended_Pictographic}/gu,'')
       const symbols=(withoutEmoji.match(/[^\p{L}\p{N}\s]/gu)||[]).length
 
       if(symbols>letters+numbers+2)return false
-
-      // Los iconos aislados no son texto útil.
-      if(!letters&&!numbers)return false
 
       return true
     })
@@ -447,13 +452,26 @@ function cleanOcrText(value){
     .trim()
 }
 
+function isDateOrTime(value){
+  const text=String(value||'').trim()
+
+  return (
+    /^\d{1,4}[\/.-]\d{1,2}[\/.-]\d{1,4}$/.test(text)||
+    /^\d{1,2}:\d{2}(:\d{2})?$/.test(text)||
+    /^\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4}\s+\d{1,2}:\d{2}$/.test(text)||
+    /^\d{4}$/.test(text)
+  )
+}
+
 function lineQuality(line){
-  const value=String(line?.text||'').trim()
+  const value=cleanOcrLine(line?.text||'')
   if(!value)return false
 
   const letters=(value.match(/\p{L}/gu)||[]).length
   const digits=(value.match(/\p{N}/gu)||[]).length
 
+  // Las líneas numéricas solo se aceptan si parecen fechas u horas.
+  if(!letters&&!isDateOrTime(value))return false
   if(!letters&&!digits)return false
 
   const withoutEmoji=value.replace(/\p{Extended_Pictographic}/gu,'')
@@ -464,11 +482,25 @@ function lineQuality(line){
   return true
 }
 
-function getLineHeight(line){
+function getLineBox(line){
   const box=line?.bbox
-  if(!box)return 0
 
-  return Math.max(0,(box.y1||0)-(box.y0||0))
+  if(!box)return null
+
+  const x0=Number(box.x0)
+  const y0=Number(box.y0)
+  const x1=Number(box.x1)
+  const y1=Number(box.y1)
+
+  if(![x0,y0,x1,y1].every(Number.isFinite))return null
+
+  return {
+    x0,y0,x1,y1,
+    width:Math.max(0,x1-x0),
+    height:Math.max(0,y1-y0),
+    centerX:(x0+x1)/2,
+    centerY:(y0+y1)/2
+  }
 }
 
 function getLineConfidence(line){
@@ -476,53 +508,150 @@ function getLineConfidence(line){
   return Number.isFinite(value)?value:0
 }
 
+function horizontalOverlap(a,b){
+  if(!a||!b)return 0
+
+  const left=Math.max(a.x0,b.x0)
+  const right=Math.min(a.x1,b.x1)
+  const overlap=Math.max(0,right-left)
+
+  return overlap/Math.max(1,Math.min(a.width,b.width))
+}
+
+function lineDistance(a,b){
+  if(!a||!b)return Infinity
+
+  const vertical=Math.max(
+    0,
+    Math.max(a.y0,b.y0)-Math.min(a.y1,b.y1)
+  )
+
+  const horizontal=Math.abs(a.centerX-b.centerX)
+
+  return {
+    vertical,
+    horizontal
+  }
+}
+
 function selectMainLines(lines){
-  const valid=lines
+  const valid=(lines||[])
     .filter(line=>lineQuality(line))
     .map(line=>({
       line,
-      height:getLineHeight(line),
-      confidence:getLineConfidence(line)
+      box:getLineBox(line),
+      confidence:getLineConfidence(line),
+      text:cleanOcrLine(line.text||'')
     }))
+    .filter(item=>item.text)
 
   if(!valid.length)return []
 
   const heights=valid
-    .map(x=>x.height)
-    .filter(x=>x>0)
+    .map(item=>item.box?.height||0)
+    .filter(height=>height>0)
     .sort((a,b)=>a-b)
 
-  const median=heights.length
-    ?heights[Math.floor(heights.length/2)]
-    :0
+  if(!heights.length){
+    return valid
+      .filter(item=>item.confidence>=35)
+      .map(item=>item.line)
+  }
 
-  return valid
-    .filter(item=>{
-      const {line,height,confidence}=item
-      const text=String(line.text||'').trim()
+  const maxHeight=heights[heights.length-1]
+  const median=heights[Math.floor(heights.length/2)]
 
-      const letters=(text.match(/\p{L}/gu)||[]).length
-      const numbers=(text.match(/\p{N}/gu)||[]).length
-      const length=letters+numbers
+  // Primero se buscan líneas grandes y legibles.
+  const anchors=valid.filter(item=>{
+    const height=item.box?.height||0
+    const letters=(item.text.match(/\p{L}/gu)||[]).length
+    const digits=(item.text.match(/\p{N}/gu)||[]).length
+    const length=letters+digits
 
-      if(confidence<15&&length<3)return false
-      if(confidence<20&&length<2)return false
+    if(!height)return item.confidence>=65&&length>=3
 
-      // Solo filtra letras diminutas y poco confiables.
-      // No descarta automáticamente texto pequeño de libros.
-      if(
-        median>0&&
-        height>0&&
-        height<median*.48&&
-        confidence<35&&
-        length<5
-      ){
-        return false
-      }
+    return (
+      height>=maxHeight*.58||
+      (height>=median*.82&&item.confidence>=55)||
+      (height>=maxHeight*.42&&item.confidence>=82)
+    )
+  })
 
-      return true
+  // Si no hay una línea claramente grande, se usa la mejor
+  // combinación de tamaño y confianza disponible.
+  if(!anchors.length){
+    const fallback=valid
+      .filter(item=>{
+        const length=(item.text.match(/[\p{L}\p{N}]/gu)||[]).length
+        return item.confidence>=35&&length>=2
+      })
+      .sort((a,b)=>{
+        const scoreA=(a.box?.height||0)*.7+a.confidence*.3
+        const scoreB=(b.box?.height||0)*.7+b.confidence*.3
+        return scoreB-scoreA
+      })
+
+    return fallback.slice(0,8).map(item=>item.line)
+  }
+
+  const selected=new Set(anchors)
+
+  // Se añaden líneas pequeñas solo cuando están cerca del texto
+  // principal. Así se conservan subtítulos, fechas y horas cercanas,
+  // pero se evita incorporar texto diminuto de libros o fondos.
+  for(const item of valid){
+    if(selected.has(item))continue
+
+    const box=item.box
+    const height=box?.height||0
+
+    if(!box)continue
+
+    const letters=(item.text.match(/\p{L}/gu)||[]).length
+    const digits=(item.text.match(/\p{N}/gu)||[]).length
+    const isDate=isDateOrTime(item.text)
+
+    if(item.confidence<35&&!isDate)continue
+    if(height>0&&height<maxHeight*.30&&item.confidence<55)continue
+
+    const nearAnchor=anchors.some(anchor=>{
+      const other=anchor.box
+      if(!other)return false
+
+      const distance=lineDistance(box,other)
+      const overlap=horizontalOverlap(box,other)
+
+      const verticalLimit=Math.max(
+        maxHeight*1.65,
+        other.height*1.8
+      )
+
+      const horizontalLimit=Math.max(
+        maxHeight*3,
+        other.width*.45
+      )
+
+      return (
+        distance.vertical<=verticalLimit&&
+        (
+          overlap>.18||
+          distance.horizontal<horizontalLimit
+        )
+      )
     })
-    .map(x=>x.line)
+
+    if(nearAnchor&&(letters+digits>=2||isDate)){
+      selected.add(item)
+    }
+  }
+
+  return [...selected]
+    .sort((a,b)=>{
+      const ay=a.box?.centerY??0
+      const by=b.box?.centerY??0
+      return ay-by
+    })
+    .map(item=>item.line)
 }
 
 function extractMainText(data){
@@ -535,14 +664,14 @@ function extractMainText(data){
   const selected=selectMainLines(lines)
 
   const result=selected
-    .map(line=>String(line.text||'').trim())
+    .map(line=>cleanOcrLine(line.text||''))
     .filter(Boolean)
     .join('\n')
 
-  return cleanOcrText(result)||cleanOcrText(data?.text)
+  return cleanOcrText(result)||''
 }
 
-/* DETECTOR VISUAL DE EMOJIS */
+/* PREPARACIÓN DE IMAGEN OCR */
 
 function loadImage(src){
   return new Promise((resolve,reject)=>{
@@ -552,294 +681,6 @@ function loadImage(src){
     img.src=src
   })
 }
-
-function colorInfo(r,g,b){
-  r/=255
-  g/=255
-  b/=255
-
-  const max=Math.max(r,g,b)
-  const min=Math.min(r,g,b)
-  const delta=max-min
-
-  let hue=0
-
-  if(delta){
-    if(max===r)hue=60*(((g-b)/delta)%6)
-    else if(max===g)hue=60*((b-r)/delta+2)
-    else hue=60*((r-g)/delta+4)
-  }
-
-  if(hue<0)hue+=360
-
-  return {
-    hue,
-    saturation:max===0?0:delta/max,
-    brightness:max
-  }
-}
-
-function visualEmojiCandidates(data,width,height){
-  const total=width*height
-  const mask=new Uint8Array(total)
-  const visited=new Uint8Array(total)
-
-  for(let i=0;i<total;i++){
-    const p=i*4
-    const c=colorInfo(data[p],data[p+1],data[p+2])
-
-    if(
-      c.saturation>.48&&
-      c.brightness>.35&&
-      c.brightness<.99
-    ){
-      mask[i]=1
-    }
-  }
-
-  const stack=new Int32Array(total)
-  const found=[]
-
-  for(let start=0;start<total;start++){
-    if(!mask[start]||visited[start])continue
-
-    let top=0
-    stack[top++]=start
-    visited[start]=1
-
-    let minX=width
-    let minY=height
-    let maxX=0
-    let maxY=0
-    let area=0
-    let hueTotal=0
-    let saturationTotal=0
-
-    const rowWidths=new Uint16Array(height)
-
-    while(top){
-      const index=stack[--top]
-      const x=index%width
-      const y=Math.floor(index/width)
-
-      minX=Math.min(minX,x)
-      maxX=Math.max(maxX,x)
-      minY=Math.min(minY,y)
-      maxY=Math.max(maxY,y)
-
-      area++
-      rowWidths[y]++
-
-      const p=index*4
-      const c=colorInfo(data[p],data[p+1],data[p+2])
-
-      hueTotal+=c.hue
-      saturationTotal+=c.saturation
-
-      for(let dy=-1;dy<=1;dy++){
-        for(let dx=-1;dx<=1;dx++){
-          if(!dx&&!dy)continue
-
-          const nx=x+dx
-          const ny=y+dy
-
-          if(nx<0||ny<0||nx>=width||ny>=height)continue
-
-          const next=ny*width+nx
-
-          if(mask[next]&&!visited[next]){
-            visited[next]=1
-            stack[top++]=next
-          }
-        }
-      }
-    }
-
-    const boxW=maxX-minX+1
-    const boxH=maxY-minY+1
-
-    if(area<18||area>2200||boxW<7||boxH<7)continue
-
-    const ratio=boxW/boxH
-    const fill=area/(boxW*boxH)
-    const hue=hueTotal/area
-    const saturation=saturationTotal/area
-
-    let topWidth=0
-    let bottomWidth=0
-
-    for(let y=minY;y<=maxY;y++){
-      const relative=(y-minY)/boxH
-
-      if(relative<.25){
-        topWidth=Math.max(topWidth,rowWidths[y])
-      }
-
-      if(relative>.75){
-        bottomWidth=Math.max(bottomWidth,rowWidths[y])
-      }
-    }
-
-    const red=hue<18||hue>335
-    const yellow=hue>=38&&hue<=68
-    const orange=hue>=15&&hue<38
-
-    let emoji=null
-
-    if(
-      red&&
-      ratio>.68&&ratio<1.45&&
-      bottomWidth<boxW*.58&&
-      topWidth>boxW*.30&&
-      fill>.24&&fill<.88
-    ){
-      emoji='❤️'
-    }else if(
-      yellow&&
-      ratio>.78&&ratio<1.25&&
-      fill>.48&&
-      saturation>.48
-    ){
-      emoji='😀'
-    }else if(
-      yellow&&
-      ratio>.65&&ratio<1.5&&
-      fill>.16&&fill<.42&&
-      boxW>=10&&boxH>=10
-    ){
-      emoji='⭐'
-    }else if(
-      (orange||red)&&
-      ratio>.45&&ratio<1.05&&
-      fill>.22&&fill<.78&&
-      boxH>=12
-    ){
-      emoji='🔥'
-    }
-
-    if(emoji){
-      found.push({
-        emoji,
-        x:(minX+maxX)/2,
-        y:(minY+maxY)/2,
-        width:boxW,
-        height:boxH
-      })
-    }
-  }
-
-  return found
-}
-
-async function detectVisualEmojis(src){
-  try{
-    const image=await loadImage(src)
-
-    const maxSide=360
-    const scale=Math.min(
-      1,
-      maxSide/Math.max(image.naturalWidth,image.naturalHeight)
-    )
-
-    const canvas=document.createElement('canvas')
-
-    canvas.width=Math.max(1,Math.round(image.naturalWidth*scale))
-    canvas.height=Math.max(1,Math.round(image.naturalHeight*scale))
-
-    const ctx=canvas.getContext('2d',{willReadFrequently:true})
-
-    if(!ctx)return {
-      items:[],
-      width:canvas.width,
-      height:canvas.height
-    }
-
-    ctx.drawImage(image,0,0,canvas.width,canvas.height)
-
-    const frame=ctx.getImageData(
-      0,0,
-      canvas.width,
-      canvas.height
-    )
-
-    return {
-      items:visualEmojiCandidates(
-        frame.data,
-        canvas.width,
-        canvas.height
-      ),
-      width:canvas.width,
-      height:canvas.height
-    }
-  }catch(e){
-    console.warn('LENS visual emoji detection:',e)
-
-    return {
-      items:[],
-      width:0,
-      height:0
-    }
-  }
-}
-
-/* UNIR EMOJIS CON SU TEXTO CERCANO */
-
-function mergeVisualEmojis(text,visual,lines){
-  const result=String(text||'').trim()
-  const emojis=visual?.items||[]
-
-  if(!emojis.length)return result
-
-  const selected=selectMainLines(lines||[])
-  const output=result?result.split('\n'):[]
-  const used=new Set()
-
-  for(const item of emojis){
-    const emoji=item.emoji
-
-    if(!emoji)continue
-
-    const alreadyIncluded=output.some(line=>line.includes(emoji))
-
-    if(alreadyIncluded)continue
-
-    let bestIndex=-1
-    let bestDistance=Infinity
-
-    if(selected.length&&visual.height){
-      selected.forEach((line,index)=>{
-        const box=line.bbox
-
-        if(!box)return
-
-        const centerY=((box.y0+box.y1)/2)
-        const normalizedY=centerY/2200
-        const emojiY=item.y/visual.height
-
-        const distance=Math.abs(normalizedY-emojiY)
-
-        if(distance<bestDistance){
-          bestDistance=distance
-          bestIndex=index
-        }
-      })
-    }
-
-    // Si el emoji está cerca de una línea, se agrega a esa línea.
-    // Si no se puede ubicar, se conserva al final.
-    if(bestIndex>=0&&bestDistance<.09&&output[bestIndex]!==undefined){
-      output[bestIndex]=output[bestIndex]+' '+emoji
-    }else{
-      output.push(emoji)
-    }
-
-    used.add(emoji)
-  }
-
-  return cleanOcrText(output.join('\n'))
-}
-
-/* PREPARACIÓN DE IMAGEN OCR */
 
 async function prepareOcrImage(src){
   const image=await loadImage(src)
@@ -859,6 +700,9 @@ async function prepareOcrImage(src){
   canvas.height=Math.max(1,Math.round(originalHeight*scale))
 
   const ctx=canvas.getContext('2d',{willReadFrequently:true})
+
+  if(!ctx)throw new Error('No se pudo preparar la imagen.')
+
   ctx.drawImage(image,0,0,canvas.width,canvas.height)
 
   const frame=ctx.getImageData(0,0,canvas.width,canvas.height)
@@ -956,17 +800,9 @@ export async function loadOcr(lang,onPct){
         ?second.data
         :first.data
 
-      let text=extractMainText(best)
-
-      const visualEmojis=await detectVisualEmojis(src)
+      const text=extractMainText(best)
 
       if(closed)throw new Error('OCR worker is closed')
-
-      text=mergeVisualEmojis(
-        text,
-        visualEmojis,
-        best.lines||[]
-      )
 
       return {
         text,
@@ -980,7 +816,7 @@ export async function loadOcr(lang,onPct){
             text:word.text,
             confidence:word.confidence
           })),
-        visualEmojis:(visualEmojis.items||[]).map(x=>x.emoji)
+        visualEmojis:[]
       }
     }
 
@@ -1228,18 +1064,6 @@ async function loadTranslator(source,target,onProgress){
       translatorLoading=null
     }
   }
-}
-
-function isDateOrTime(value){
-  const text=String(value||'').trim()
-
-  return (
-    /^\d{1,4}[\/.-]\d{1,2}[\/.-]\d{1,4}$/.test(text)||
-    /^\d{1,2}:\d{2}(:\d{2})?$/.test(text)||
-    /^\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4}\s+\d{1,2}:\d{2}$/.test(text)||
-    /^\d{4}$/.test(text)||
-    /^\d+$/.test(text)
-  )
 }
 
 function splitTranslationText(text,max=600){
