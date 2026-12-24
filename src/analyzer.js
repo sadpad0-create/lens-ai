@@ -17,8 +17,6 @@ const VLM_ID = 'HuggingFaceTB/SmolVLM-256M-Instruct'
 let detectorPromise = null
 let descriptionPromise = null
 
-/* YOLO26n — DETECCIÓN LOCAL EN CPU */
-
 async function getDetector() {
   if (!detectorPromise) {
     detectorPromise = YOLO.load(YOLO_URL, {
@@ -39,7 +37,6 @@ export async function detectObjects(image) {
 
   const model = await getDetector()
   const result = await model.predict(image)
-
   const boxes = result?.boxes || []
 
   return boxes
@@ -63,8 +60,6 @@ export async function detectObjects(image) {
     )
 }
 
-/* SMOLVLM — CARGA DEL MODELO */
-
 async function getDescriptionModel(onProgress) {
   if (!descriptionPromise) {
     descriptionPromise = (async () => {
@@ -76,6 +71,7 @@ async function getDescriptionModel(onProgress) {
       const model = await AutoModelForVision2Seq.from_pretrained(
         VLM_ID,
         {
+          device: 'wasm',
           dtype: {
             embed_tokens: 'q8',
             vision_encoder: 'q4',
@@ -95,8 +91,6 @@ async function getDescriptionModel(onProgress) {
   return descriptionPromise
 }
 
-/* DESCRIPCIÓN LOCAL Y TRADUCCIÓN */
-
 export async function describeImage(image, onProgress) {
   if (!image) {
     throw new Error('No se recibió ninguna imagen.')
@@ -104,9 +98,14 @@ export async function describeImage(image, onProgress) {
 
   let instance = null
   let english = ''
+  let stage = 'Cargando el procesador'
 
   try {
+    stage = 'Descargando o cargando SmolVLM'
+
     instance = await getDescriptionModel(onProgress)
+
+    stage = 'Preparando la imagen'
 
     const loadedImage = await load_image(image)
 
@@ -118,14 +117,15 @@ export async function describeImage(image, onProgress) {
           type: 'text',
           text:
             'Describe this image in detail. ' +
-            'Identify the main objects, their appearance, ' +
+            'Identify visible objects, their appearance, ' +
             'positions, actions, surroundings and relationships. ' +
-            'Be accurate. Do not invent details. ' +
-            'Write a detailed, natural description in English. ' +
-            'Only describe what is clearly visible.'
+            'Be accurate and do not invent details. ' +
+            'Write a natural detailed description in English.'
         }
       ]
     }]
+
+    stage = 'Procesando la imagen'
 
     const prompt = instance.processor.apply_chat_template(
       messages,
@@ -138,9 +138,11 @@ export async function describeImage(image, onProgress) {
       { do_image_splitting: false }
     )
 
+    stage = 'Generando la descripción'
+
     const output = await instance.model.generate({
       ...inputs,
-      max_new_tokens: 256
+      max_new_tokens: 192
     })
 
     const decoded = instance.processor.batch_decode(
@@ -154,38 +156,44 @@ export async function describeImage(image, onProgress) {
     english = String(decoded?.[0] || '').trim()
 
     if (!english) {
-      throw new Error('No se pudo generar la descripción.')
+      throw new Error('El modelo no generó texto.')
     }
 
+  } catch (error) {
+    throw new Error(
+      `${stage}: ${error?.message || 'Error desconocido'}`
+    )
   } finally {
     if (instance?.model) {
       try {
         await instance.model.dispose?.()
-      } catch (error) {
-        console.warn('SmolVLM cleanup:', error)
-      }
+      } catch {}
     }
 
     descriptionPromise = null
     instance = null
   }
 
-  // El traductor se ejecuta después de liberar SmolVLM.
-  const spanish = await translateText(
-    english,
-    'eng',
-    'spa',
-    onProgress
-  )
+  try {
+    const spanish = await translateText(
+      english,
+      'eng',
+      'spa',
+      onProgress
+    )
 
-  if (!spanish?.trim()) {
-    throw new Error('No se pudo traducir la descripción.')
+    if (!spanish?.trim()) {
+      throw new Error('El traductor devolvió un texto vacío.')
+    }
+
+    return spanish
+
+  } catch (error) {
+    throw new Error(
+      `Falló la traducción local: ${error?.message || 'Error desconocido'}`
+    )
   }
-
-  return spanish
 }
-
-/* LIBERAR DETECTOR */
 
 export async function closeAnalyzer() {
   const pending = detectorPromise
@@ -201,7 +209,5 @@ export async function closeAnalyzer() {
     } else if (typeof model.dispose === 'function') {
       await model.dispose()
     }
-  } catch (error) {
-    console.warn('YOLO cleanup:', error)
-  }
+  } catch {}
 }
