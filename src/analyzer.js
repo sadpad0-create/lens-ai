@@ -1,4 +1,3 @@
-
 import {
   AutoProcessor,
   AutoTokenizer,
@@ -563,6 +562,38 @@ export async function detectObjects(image,onProgress) {
   onProgress?.({status:'done'})
 
   return boxes
+}
+
+// PRECARGA DE MODELOS PARA AI LAB
+
+export async function preloadAnalyzerModel(id,onProgress) {
+  const report=info=>{
+    onProgress?.(info)
+  }
+
+  if(id==='analyzer:yolo26n'){
+    report({status:'loading'})
+    await getYoloModel(report)
+    report({status:'ready',progress:100})
+    return true
+  }
+
+  if(id==='analyzer:smolvlm'){
+    report({status:'loading'})
+    await getDescriptionModel(report)
+    report({status:'ready',progress:100})
+    return true
+  }
+
+  if(id==='analyzer:mobileclip'){
+    report({status:'loading'})
+    const models=await getClassifier(report)
+    await getCandidateEmbeddings(models)
+    report({status:'ready',progress:100})
+    return true
+  }
+
+  throw new Error('Modelo de Analyzer desconocido: '+id)
 }
 
 // COMPATIBILIDAD
