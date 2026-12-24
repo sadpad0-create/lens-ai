@@ -113,7 +113,7 @@ export const setStatus=(k,p)=>{
   if(previous&&Object.keys(next).every(
     key=>Object.is(next[key],previous[key])
   )&&Object.keys(previous).every(
-    key=>Object.is(previous[key],next[key])
+    key=>Object.is(next[key],previous[key])
   ))return
 
   status[k]=next
@@ -133,6 +133,13 @@ export const onStatus=f=>{
 }
 
 const LANGS=['spa','eng','por','fra']
+
+const OCR_LANGS=['spa','eng','spa+eng']
+
+const TRANSLATION_MODELS={
+  'spa-eng':'Xenova/opus-mt-es-en',
+  'eng-spa':'Xenova/opus-mt-en-es'
+}
 
 const keys=async n=>window.caches&&await caches.has(n)
   ?(await(await caches.open(n)).keys()).map(r=>r.url)
@@ -205,8 +212,12 @@ export async function inventory(){
   }
 
   for(const l of LANGS){
-    disk['ocr:'+l]=!!tess?.includes(`./${l}.traineddata`)
+    disk['ocr:'+l]=!!tess?.some(k=>
+      String(k).includes(`./${l}.traineddata`)
+    )
   }
+
+  disk['ocr:spa+eng']=disk['ocr:spa']&&disk['ocr:eng']
 
   const offline={}
 
@@ -226,9 +237,6 @@ export async function inventory(){
 export async function wipeData(){
   await db.clear()
 
-  // Cerrar el traductor antes de limpiar recursos
-  await closeTranslator()
-
   for(const n of await window.caches?.keys()||[]){
     if(n==='lens-models'||n==='lens-hf'){
       await caches.delete(n)
@@ -239,13 +247,9 @@ export async function wipeData(){
     const c=await caches.open('transformers-cache')
 
     for(const r of await c.keys()){
-      if(['fast','high'].some(q=>r.url.includes(clsId(q)+'/'))){
-        await c.delete(r)
-      }
-
       if(
-        r.url.includes('opus-mt-es-en')||
-        r.url.includes('opus-mt-en-es')
+        ['fast','high'].some(q=>r.url.includes(clsId(q)+'/'))||
+        Object.values(TRANSLATION_MODELS).some(m=>r.url.includes(m+'/'))
       ){
         await c.delete(r)
       }
@@ -432,75 +436,72 @@ export async function loadClassifier(quality,onProgress){
   }
 }
 
-/* --------------------------------
-   IMAGE SCANNER - OCR MEJORADO
---------------------------------- */
+/* OCR: limpieza y extracción de texto */
 
 function cleanOcrText(value){
   return String(value||'')
+    .normalize('NFC')
     .replace(/\r/g,'')
-    .replace(/[^\p{L}\p{N}\p{M}\p{P}\p{S}\s]/gu,' ')
-    .replace(/[^\S\n]+/g,' ')
-    .replace(/[ \t]*\n[ \t]*/g,'\n')
-    .replace(/\n{3,}/g,'\n\n')
-    .replace(/([^\p{L}\p{N}\p{M}])\1{3,}/gu,'')
+    .split('\n')
+    .map(line=>line
+      .replace(/[^\p{L}\p{N}\p{M}\p{P}\s]/gu,' ')
+      .replace(/[ \t]{2,}/g,' ')
+      .trim()
+    )
+    .filter(line=>{
+      if(!line)return false
+
+      const letters=(line.match(/[\p{L}\p{N}]/gu)||[]).length
+      const symbols=(line.match(/[^\p{L}\p{N}\s]/gu)||[]).length
+
+      return letters>0&&symbols<=letters
+    })
+    .join('\n')
     .trim()
 }
 
-async function sourceHeight(src){
-  if(typeof src!=='string'){
-    return src?.naturalHeight||src?.videoHeight||0
-  }
-
-  return new Promise(resolve=>{
-    const image=new Image()
-
-    image.onload=()=>resolve(image.naturalHeight)
-    image.onerror=()=>resolve(0)
-    image.src=src
-  })
-}
-
-function extractMainText(data,height){
-  const lines=data.lines||[]
+function extractMainText(data){
+  const lines=data?.lines||[]
 
   if(!lines.length){
-    return cleanOcrText(data.text)
+    return cleanOcrText(data?.text)
   }
 
-  const valid=lines.filter(line=>{
-    const confidence=Number(line.confidence??0)
-    const box=line.bbox||{}
-    const lineHeight=(box.y1||0)-(box.y0||0)
+  const heights=lines.map(line=>{
+    const b=line.bbox||{}
+    return Math.max(0,(b.y1||0)-(b.y0||0))
+  }).filter(n=>n>0)
 
-    // Elimina fragmentos de confianza muy baja
-    if(confidence<38)return false
+  const median=heights.length
+    ?[...heights].sort((a,b)=>a-b)[Math.floor(heights.length/2)]
+    :0
 
-    // Ignora texto extremadamente pequeño
-    if(height&&lineHeight>0&&lineHeight<height*.011){
-      return false
-    }
+  const selected=lines.filter(line=>{
+    const value=String(line.text||'').trim()
+    if(!value)return false
 
-    const text=String(line.text||'').trim()
+    const letters=(value.match(/[\p{L}\p{N}]/gu)||[]).length
+    const symbols=(value.match(/[^\p{L}\p{N}\s]/gu)||[]).length
 
-    if(!text)return false
+    if(!letters||symbols>letters)return false
 
-    // Evita cadenas formadas casi exclusivamente por símbolos
-    const letters=(text.match(/[\p{L}\p{N}]/gu)||[]).length
+    const confidence=Number(line.confidence)
+    if(Number.isFinite(confidence)&&confidence<30)return false
 
-    if(letters<1)return false
+    const b=line.bbox||{}
+    const height=Math.max(0,(b.y1||0)-(b.y0||0))
 
-    if(letters/text.length<.25)return false
+    // Descarta texto diminuto, como algunas marcas de agua.
+    if(median&&height>0&&height<median*.38)return false
 
     return true
   })
 
-  const result=valid
+  const result=selected
     .map(line=>String(line.text||'').trim())
-    .filter(Boolean)
     .join('\n')
 
-  return cleanOcrText(result||data.text)
+  return cleanOcrText(result)||cleanOcrText(data?.text)
 }
 
 export async function loadOcr(lang,onPct){
@@ -521,18 +522,15 @@ export async function loadOcr(lang,onPct){
         if(m.status==='recognizing text'){
           onPct?.(Math.round(m.progress*100))
         }
-
-        if(m.status==='loading language model'){
-          onPct?.(Math.round((m.progress||0)*100))
-        }
       }
     })
 
-    // Prioriza bloques de texto y conserva espacios
-    await w.setParameters({
-      preserve_interword_spaces:'1',
-      tessedit_pageseg_mode:'6'
-    })
+    try{
+      await w.setParameters({
+        preserve_interword_spaces:'1',
+        tessedit_pageseg_mode:'6'
+      })
+    }catch{}
 
     mem(id,1)
 
@@ -543,9 +541,7 @@ export async function loadOcr(lang,onPct){
         if(closed)throw new Error('OCR worker is closed')
 
         const {data}=await w.recognize(src)
-        const height=await sourceHeight(src)
-
-        const result=extractMainText(data,height)
+        const result=extractMainText(data)
 
         setStatus(id,{
           ok:true,
@@ -559,9 +555,7 @@ export async function loadOcr(lang,onPct){
         if(closed)throw new Error('OCR worker is closed')
 
         const {data}=await w.recognize(src)
-        const height=await sourceHeight(src)
-
-        const result=extractMainText(data,height)
+        const result=extractMainText(data)
 
         setStatus(id,{
           ok:true,
@@ -570,8 +564,13 @@ export async function loadOcr(lang,onPct){
 
         return {
           text:result,
-          confidence:data.confidence||0,
-          words:data.words||[]
+          confidence:Number(data.confidence)||0,
+          words:(data.words||[])
+            .filter(word=>Number(word.confidence)>=40)
+            .map(word=>({
+              text:word.text,
+              confidence:word.confidence
+            }))
         }
       },
 
@@ -587,149 +586,112 @@ export async function loadOcr(lang,onPct){
       }
     }
   }catch(e){
-    setStatus(id,{phase:null,error:true})
+    setStatus(id,{
+      phase:null,
+      error:true
+    })
+
     throw e
   }
 }
 
-/* --------------------------------
-   DETECCIÓN BÁSICA DE IDIOMA
---------------------------------- */
-
-const languageWords={
-  spa:[
-    'el','la','los','las','de','que','y','en','un','una',
-    'por','para','con','como','pero','muy','está','son'
-  ],
-  eng:[
-    'the','and','that','this','you','your','with','for',
-    'are','was','have','from','what','when','how','not'
-  ],
-  por:[
-    'não','uma','para','com','que','você','como','está',
-    'são','por','mais','mas','dos','das','uma'
-  ],
-  fra:[
-    'les','des','une','dans','pour','avec','est','sont',
-    'vous','que','qui','pas','sur','mais'
-  ]
-}
+/* Detección aproximada del idioma */
 
 export function detectLanguage(text){
   const value=String(text||'').toLowerCase()
 
   if(!value.trim()){
     return {
-      language:'unknown',
+      language:'spa',
       confidence:0
     }
   }
 
-  // Caracteres especialmente frecuentes en español
-  if(/[¿¡ñáéíóúü]/i.test(value)){
-    return {
-      language:'spa',
-      confidence:.85
-    }
-  }
-
-  if(/[ãõç]/i.test(value)){
-    return {
-      language:'por',
-      confidence:.8
-    }
-  }
-
-  if(/[àâæêëîïôœùûÿ]/i.test(value)){
-    return {
-      language:'fra',
-      confidence:.8
-    }
-  }
-
   const words=value.match(/\p{L}+/gu)||[]
-  const scores={spa:0,eng:0,por:0,fra:0}
 
-  for(const word of words){
-    for(const lang in languageWords){
-      if(languageWords[lang].includes(word)){
-        scores[lang]++
-      }
-    }
+  const count=list=>words.filter(w=>list.includes(w)).length
+
+  const scores={
+    spa:count([
+      'el','la','los','las','de','del','que','y','en',
+      'un','una','es','por','para','con','como','está',
+      'son','pero','más','también','este','esta'
+    ]),
+    eng:count([
+      'the','and','that','this','is','are','was','were',
+      'of','to','in','for','with','you','your','it',
+      'not','on','from','have','has','will','what'
+    ]),
+    por:count([
+      'não','uma','umas','os','as','que','de','do','da',
+      'para','com','está','são','por','mais','você'
+    ]),
+    fra:count([
+      'le','la','les','des','une','un','est','sont',
+      'et','pour','avec','dans','que','pas','vous',
+      'sur','mais','ce','cette'
+    ])
   }
 
   const ranked=Object.entries(scores)
     .sort((a,b)=>b[1]-a[1])
 
+  const [language,score]=ranked[0]
   const total=ranked.reduce((sum,item)=>sum+item[1],0)
 
-  if(!total){
+  if(score===0){
     return {
-      language:'unknown',
-      confidence:0
+      language:'spa',
+      confidence:.15
     }
   }
 
   return {
-    language:ranked[0][0],
-    confidence:ranked[0][1]/total
+    language,
+    confidence:Math.min(.99,score/Math.max(1,total))
   }
 }
 
-/* --------------------------------
-   TRADUCCIÓN LOCAL ESPAÑOL - INGLÉS
---------------------------------- */
+/* Traducción sin conexión: español e inglés */
 
-const TRANSLATION_MODELS={
-  'spa-eng':'Xenova/opus-mt-es-en',
-  'eng-spa':'Xenova/opus-mt-en-es'
-}
-
-let translatorInstance=null
+let translator=null
 let translatorModel=''
 let translatorLoading=null
-let translatorBusy=Promise.resolve()
 
-async function releaseTranslator(){
-  if(!translatorInstance)return
+async function closeTranslator(){
+  if(translator){
+    const old=translator
+    translator=null
+    translatorModel=''
 
-  const instance=translatorInstance
-
-  translatorInstance=null
-  translatorModel=''
-
-  try{
-    await instance.dispose()
-  }catch{}
+    try{
+      await old.dispose()
+    }catch{}
+  }
 }
 
-async function loadTranslator(pair,onProgress){
-  const model=TRANSLATION_MODELS[pair]
+async function loadTranslator(source,target,onProgress){
+  const key=source+'-'+target
+  const model=TRANSLATION_MODELS[key]
 
   if(!model){
-    throw new Error('Este par de idiomas todavía no está disponible.')
+    throw new Error('Translation pair not supported')
   }
 
-  if(translatorInstance&&translatorModel===model){
-    return translatorInstance
+  if(translator&&translatorModel===model){
+    return translator
   }
 
   if(translatorLoading){
-    await translatorLoading.catch(()=>{})
-  }
+    await translatorLoading
 
-  if(translatorInstance&&translatorModel!==model){
-    await releaseTranslator()
+    if(translator&&translatorModel===model){
+      return translator
+    }
   }
-
-  const id='translation:'+pair
 
   translatorLoading=(async()=>{
-    setStatus(id,{
-      phase:'downloading',
-      progress:0,
-      error:false
-    })
+    await closeTranslator()
 
     const {pipeline,env}=await import('@huggingface/transformers')
 
@@ -742,57 +704,26 @@ async function loadTranslator(pair,onProgress){
       model,
       {
         dtype:'q8',
-
         progress_callback:info=>{
-          if(info.status==='download'||info.status==='initiate'){
-            setStatus(id,{phase:'downloading'})
-          }
-
-          if(info.status==='progress'){
-            const progress=Math.round(info.progress||0)
-
-            setStatus(id,{
-              phase:'downloading',
-              progress
-            })
-
-            onProgress?.(progress)
+          if(info.status==='progress_total'){
+            onProgress?.(Math.round(info.progress||0))
           }
 
           if(info.status==='ready'){
-            setStatus(id,{
-              phase:'loading',
-              progress:100
-            })
-
             onProgress?.(100)
           }
         }
       }
     )
 
-    translatorInstance=instance
+    translator=instance
     translatorModel=model
-
-    setStatus(id,{
-      phase:null,
-      ok:true,
-      error:false,
-      progress:100
-    })
 
     return instance
   })()
 
   try{
     return await translatorLoading
-  }catch(e){
-    setStatus(id,{
-      phase:null,
-      error:true
-    })
-
-    throw e
   }finally{
     translatorLoading=null
   }
@@ -805,66 +736,38 @@ export async function translateText(text,source,target,onProgress){
 
   if(source===target)return input
 
-  const pair=`${source}-${target}`
+  const modelKey=source+'-'+target
 
-  if(!TRANSLATION_MODELS[pair]){
-    throw new Error('Traducción todavía no disponible para este idioma.')
+  if(!TRANSLATION_MODELS[modelKey]){
+    throw new Error('Translation language not supported')
   }
 
-  // Evita cargar dos modelos o ejecutar traducciones a la vez
-  const previous=translatorBusy
+  const instance=await loadTranslator(source,target,onProgress)
 
-  let finish
+  const paragraphs=input.split(/\n+/)
+  const translated=[]
 
-  translatorBusy=new Promise(resolve=>{
-    finish=resolve
-  })
+  for(const paragraph of paragraphs){
+    const part=paragraph.trim()
 
-  await previous
-
-  try{
-    const instance=await loadTranslator(pair,onProgress)
-
-    // Procesar párrafos por separado para reducir el uso de memoria
-    const paragraphs=input.split(/\n+/)
-    const translated=[]
-
-    for(const paragraph of paragraphs){
-      const part=paragraph.trim()
-
-      if(!part){
-        translated.push('')
-        continue
-      }
-
-      const result=await instance(part,{
-        max_new_tokens:256
-      })
-
-      translated.push(
-        result?.[0]?.translation_text?.trim()||part
-      )
+    if(!part){
+      translated.push('')
+      continue
     }
 
-    return translated.join('\n')
-  }finally{
-    finish()
+    const result=await instance(part,{
+      max_new_tokens:256
+    })
+
+    const output=Array.isArray(result)
+      ?result[0]?.translation_text
+      :result?.translation_text
+
+    translated.push(output||part)
   }
+
+  return translated.join('\n').trim()
 }
-
-export async function closeTranslator(){
-  if(translatorLoading){
-    await translatorLoading.catch(()=>{})
-  }
-
-  await translatorBusy.catch(()=>{})
-
-  await releaseTranslator()
-}
-
-/* --------------------------------
-   VERIFICACIÓN DE MODELOS
---------------------------------- */
 
 export async function verify(id){
   const c=document.createElement('canvas')
