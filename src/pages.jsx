@@ -521,6 +521,67 @@ export function Analyzer(){
     }
   },[])
 
+  // Evita cuadros casi idénticos del mismo objeto.
+  const removeDuplicates=detections=>{
+    const sorted=[...detections].sort(
+      (a,b)=>(Number(b.score)||0)-(Number(a.score)||0)
+    )
+
+    const kept=[]
+
+    for(const item of sorted){
+      const x1=Number(item.x1)
+      const y1=Number(item.y1)
+      const x2=Number(item.x2)
+      const y2=Number(item.y2)
+
+      const area=Math.max(0,x2-x1)*Math.max(0,y2-y1)
+
+      if(!area)continue
+
+      const name=String(item.name||'').trim().toLowerCase()
+
+      const duplicate=kept.some(other=>{
+        const otherName=String(other.name||'')
+          .trim()
+          .toLowerCase()
+
+        if(name!==otherName)return false
+
+        const ox1=Number(other.x1)
+        const oy1=Number(other.y1)
+        const ox2=Number(other.x2)
+        const oy2=Number(other.y2)
+
+        const intersectionWidth=Math.max(
+          0,
+          Math.min(x2,ox2)-Math.max(x1,ox1)
+        )
+
+        const intersectionHeight=Math.max(
+          0,
+          Math.min(y2,oy2)-Math.max(y1,oy1)
+        )
+
+        const intersection=
+          intersectionWidth*intersectionHeight
+
+        const otherArea=Math.max(0,ox2-ox1)*
+          Math.max(0,oy2-oy1)
+
+        const smallerArea=Math.min(area,otherArea)
+
+        // Suprime cajas muy superpuestas o contenidas
+        // que representan el mismo objeto.
+        return smallerArea>0&&intersection/smallerArea>0.85
+      })
+
+      if(!duplicate)kept.push(item)
+    }
+
+    return kept
+  }
+
   async function analyze(){
     if(!img.current||busy)return
 
@@ -553,9 +614,7 @@ export function Analyzer(){
         ?detections
         :[]
 
-      setObjects(detected)
-
-      // Mostrar los recuadros antes de continuar.
+      setObjects(removeDuplicates(detected))
 
       await new Promise(resolve=>
         requestAnimationFrame(()=>resolve())
@@ -606,7 +665,7 @@ export function Analyzer(){
     ?(
       <svg
         viewBox={`0 0 ${img.current.naturalWidth} ${img.current.naturalHeight}`}
-        preserveAspectRatio="xMidYMid meet"
+        preserveAspectRatio="none"
         aria-label={t('Cuadros de detección','Detection boxes')}
         style={{
           position:'absolute',
@@ -619,7 +678,6 @@ export function Analyzer(){
       >
         {objects.map((item,index)=>{
           const imageWidth=img.current.naturalWidth
-          const imageHeight=img.current.naturalHeight
 
           const x=Number(item.x1)
           const y=Number(item.y1)
@@ -635,8 +693,6 @@ export function Analyzer(){
             height<=0
           )return null
 
-          // Traducir las etiquetas de YOLO al español.
-
           const name=translateLabel(item.name)
 
           const confidence=Math.round(
@@ -645,19 +701,20 @@ export function Analyzer(){
 
           const label=`${name} ${confidence}%`
 
-          // Texto pequeño adaptado al tamaño de la fotografía.
+          // Letras más grandes para pantallas de celular.
 
           const fontSize=Math.max(
-            10,
-            Math.min(15,imageWidth/100)
+            16,
+            Math.min(24,imageWidth/55)
           )
 
-          const labelHeight=fontSize*1.65
+          const labelHeight=fontSize*1.7
+
           const labelWidth=Math.min(
             imageWidth-x,
             Math.max(
-              65,
-              label.length*fontSize*0.57+10
+              90,
+              label.length*fontSize*0.58+14
             )
           )
 
@@ -676,8 +733,8 @@ export function Analyzer(){
                 fill="none"
                 stroke="#36d9ff"
                 strokeWidth={Math.max(
-                  2,
-                  imageWidth/350
+                  3,
+                  imageWidth/300
                 )}
               />
 
@@ -687,15 +744,15 @@ export function Analyzer(){
                 width={labelWidth}
                 height={labelHeight}
                 fill="#36d9ff"
-                rx="2"
+                rx="4"
               />
 
               <text
-                x={x+5}
-                y={labelY+fontSize*1.2}
+                x={x+7}
+                y={labelY+fontSize*1.25}
                 fill="#00303d"
                 fontSize={fontSize}
-                fontWeight="600"
+                fontWeight="700"
               >
                 {label}
               </text>
