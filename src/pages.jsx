@@ -505,6 +505,7 @@ export function Analyzer(){
     if(!img.current||busy)return
 
     const id=++run.current
+    let stage='YOLO (detección de objetos)'
 
     setBusy(true)
     setObjects([])
@@ -523,6 +524,8 @@ export function Analyzer(){
         'Detecting objects...'
       ))
 
+      stage='YOLO (detección de objetos)'
+
       const detections=await detectObjects(img.current)
 
       if(id!==run.current)return
@@ -535,6 +538,8 @@ export function Analyzer(){
         'Generando descripción detallada...',
         'Generating detailed description...'
       ))
+
+      stage='SmolVLM (descripción)'
 
       const detail=await describeImage(url)
 
@@ -564,10 +569,9 @@ export function Analyzer(){
       console.error('LENS Analyzer:',e)
 
       if(id===run.current){
-        setErr(e?.message||t(
-          'No se pudo completar el análisis. Revisa tu conexión e inténtalo nuevamente.',
-          'Analysis failed. Check your connection and try again.'
-        ))
+        setErr(
+          `Error en ${stage}: ${e?.message||'Error desconocido'}`
+        )
       }
     }finally{
       if(id===run.current){
