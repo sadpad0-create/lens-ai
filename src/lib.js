@@ -408,7 +408,11 @@ export async function loadClassifier(quality,onProgress){
   }
 }
 
-/* OCR */
+/* OCR — CONSERVACIÓN DE EMOJIS */
+
+function countOcrEmoji(value){
+  return (String(value||'').match(/\p{Extended_Pictographic}/gu)||[]).length
+}
 
 function cleanOcrText(value){
   return String(value||'')
@@ -416,7 +420,8 @@ function cleanOcrText(value){
     .replace(/\r/g,'')
     .split('\n')
     .map(line=>line
-      .replace(/[^\p{L}\p{N}\p{M}\p{P}\s]/gu,' ')
+      // Conserva letras, números, puntuación, símbolos y emojis.
+      .replace(/[^\p{L}\p{N}\p{M}\p{P}\p{S}\s\u200D\uFE0F]/gu,' ')
       .replace(/[ \t]{2,}/g,' ')
       .trim()
     )
@@ -425,9 +430,15 @@ function cleanOcrText(value){
 
       const letters=(line.match(/\p{L}/gu)||[]).length
       const numbers=(line.match(/\p{N}/gu)||[]).length
-      const symbols=(line.match(/[^\p{L}\p{N}\s]/gu)||[]).length
+      const emojis=countOcrEmoji(line)
 
-      if(!letters&&!numbers)return false
+      // No descartar líneas formadas únicamente por emojis.
+      if(!letters&&!numbers&&!emojis)return false
+
+      // No contar emojis como ruido o símbolos basura.
+      const withoutEmoji=line.replace(/\p{Extended_Pictographic}/gu,'')
+      const symbols=(withoutEmoji.match(/[^\p{L}\p{N}\s]/gu)||[]).length
+
       if(symbols>letters+numbers+2)return false
 
       return true
@@ -442,9 +453,13 @@ function lineQuality(line){
 
   const letters=(value.match(/\p{L}/gu)||[]).length
   const digits=(value.match(/\p{N}/gu)||[]).length
-  const symbols=(value.match(/[^\p{L}\p{N}\s]/gu)||[]).length
+  const emojis=countOcrEmoji(value)
 
-  if(!letters&&!digits)return false
+  if(!letters&&!digits&&!emojis)return false
+
+  const withoutEmoji=value.replace(/\p{Extended_Pictographic}/gu,'')
+  const symbols=(withoutEmoji.match(/[^\p{L}\p{N}\s]/gu)||[]).length
+
   if(symbols>letters+digits+2)return false
 
   return true
@@ -513,9 +528,13 @@ function scoreOcr(data){
   const text=extractMainText(data)
   const confidence=Number(data?.confidence)||0
   const length=(text.match(/[\p{L}\p{N}]/gu)||[]).length
+  const emojis=countOcrEmoji(text)
   const lines=text.split('\n').filter(Boolean).length
 
-  return confidence+Math.min(length,180)*.08+lines*1.5
+  return confidence+
+    Math.min(length,180)*.08+
+    emojis*2+
+    lines*1.5
 }
 
 export async function loadOcr(lang,onPct){
@@ -852,6 +871,7 @@ function isDateOrTime(value){
 }
 
 /* Textos cortos: una sola inferencia */
+
 function splitTranslationText(text,max=600){
   const value=String(text||'').replace(/[ \t]+/g,' ').trim()
 
