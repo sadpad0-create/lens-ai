@@ -41,13 +41,7 @@ async function getDetector() {
 
   if (!detectorPromise) {
     detectorPromise = (async () => {
-      const model = await YOLO.from_pretrained(
-        'unileon-robotics/YOLO26-ONNX',
-        {
-          modelPath: YOLO_URL,
-          task: 'detect'
-        }
-      )
+      const model = await YOLO.load(YOLO_URL)
 
       detector = model
       return model
@@ -62,7 +56,16 @@ async function getDetector() {
 
 export async function detectObjects(image) {
   const model = await getDetector()
-  return model.predict(image)
+  const results = await model.predict(image)
+
+  return Array.from(results?.boxes || []).map(box => ({
+    name: box.name,
+    score: box.conf,
+    x1: box.x1,
+    y1: box.y1,
+    x2: box.x2,
+    y2: box.y2
+  }))
 }
 
 // SmolVLM para Image Analyzer
