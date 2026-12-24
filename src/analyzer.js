@@ -3,6 +3,7 @@ import {
   AutoProcessor,
   AutoModelForVision2Seq,
   load_image,
+  pipeline,
   env
 } from '@huggingface/transformers'
 
@@ -13,10 +14,15 @@ const YOLO_URL =
   'https://huggingface.co/unileon-robotics/YOLO26-ONNX/resolve/main/yolo26n.onnx'
 
 const VLM_ID = 'HuggingFaceTB/SmolVLM-256M-Instruct'
+const MOBILE_MODEL = 'onnx-community/mobilenet_v2_1.0_224'
 
 let detector = null
 let detectorPromise = null
 let descriptionPromise = null
+let classifier = null
+let classifierPromise = null
+
+const UNKNOWN = 'No reconocido(a)'
 
 try {
   env.backends.onnx.wasm.numThreads = 1
@@ -52,7 +58,7 @@ export async function detectObjects(image) {
   return model.predict(image)
 }
 
-// Cargar SmolVLM una sola vez
+// SmolVLM para Image Analyzer
 async function getDescriptionModel(onProgress) {
   if (!descriptionPromise) {
     descriptionPromise = (async () => {
@@ -84,7 +90,32 @@ async function getDescriptionModel(onProgress) {
   return descriptionPromise
 }
 
-// Reducir tamaño de imagen para el celular
+// MobileNetV2 para Vision AI
+async function getClassifier(onProgress) {
+  if (classifier) return classifier
+
+  if (!classifierPromise) {
+    classifierPromise = pipeline(
+      'image-classification',
+      MOBILE_MODEL,
+      {
+        device: 'wasm',
+        dtype: 'q8',
+        progress_callback: onProgress
+      }
+    ).then(model => {
+      classifier = model
+      return model
+    }).catch(error => {
+      classifierPromise = null
+      throw error
+    })
+  }
+
+  return classifierPromise
+}
+
+// Reducir tamaño de imagen para Image Analyzer
 async function resizeForVision(image, maxSide = 320) {
   let bitmap = null
 
@@ -136,7 +167,7 @@ async function resizeForVision(image, maxSide = 320) {
   }
 }
 
-// Generación de texto
+// Generación de texto para Image Analyzer
 async function generateImageText(
   image,
   instruction,
@@ -179,7 +210,6 @@ async function generateImageText(
       [inputImage]
     )
 
-    // Dar oportunidad a la interfaz de actualizarse.
     onProgress?.({status: 'generating'})
 
     await new Promise(resolve => setTimeout(resolve, 50))
@@ -204,7 +234,7 @@ async function generateImageText(
   }
 }
 
-// Image Analyzer: conservar descripción general
+// Image Analyzer
 export async function describeImage(image, onProgress) {
   const prompt = `
 Describe the main objects in this image.
@@ -223,136 +253,189 @@ Do not invent details.
   return translateText(text)
 }
 
-// Vision AI
-const UNKNOWN = 'No reconocido(a)'
+// Clasificación general de Vision AI
+function detectCategory(label) {
+  const value = label.toLowerCase().replace(/_/g, ' ')
 
-function extractJSON(text) {
-  if (!text) return null
+  const plantWords = [
+    'daisy',
+    'yellow lady',
+    'rose',
+    'sunflower',
+    'orchid',
+    'tulip',
+    'corn',
+    'rapeseed',
+    'acorn',
+    'hip',
+    'banana',
+    'lemon',
+    'orange',
+    'strawberry',
+    'pineapple',
+    'fig',
+    'jackfruit',
+    'pomegranate',
+    'broccoli',
+    'cauliflower',
+    'cucumber',
+    'bell pepper',
+    'mushroom'
+  ]
 
-  const cleaned = text
-    .replace(/```json/gi, '')
-    .replace(/```/g, '')
-    .trim()
+  const insectWords = [
+    'bee',
+    'ant',
+    'butterfly',
+    'monarch',
+    'ladybug',
+    'grasshopper',
+    'cricket',
+    'cockroach',
+    'dragonfly',
+    'damselfly',
+    'mantis',
+    'mosquito',
+    'fly',
+    'wasp',
+    'hornet',
+    'beetle',
+    'moth',
+    'caterpillar'
+  ]
 
-  const start = cleaned.indexOf('{')
-  const end = cleaned.lastIndexOf('}')
+  const animalWords = [
+    'dog',
+    'cat',
+    'bird',
+    'fish',
+    'horse',
+    'cow',
+    'sheep',
+    'goat',
+    'pig',
+    'rabbit',
+    'hamster',
+    'mouse',
+    'rat',
+    'elephant',
+    'lion',
+    'tiger',
+    'bear',
+    'monkey',
+    'gorilla',
+    'snake',
+    'lizard',
+    'turtle',
+    'frog',
+    'toad',
+    'crocodile',
+    'alligator',
+    'whale',
+    'dolphin',
+    'shark',
+    'penguin',
+    'eagle',
+    'owl',
+    'parrot',
+    'flamingo',
+    'fox',
+    'wolf',
+    'deer',
+    'zebra',
+    'giraffe',
+    'kangaroo',
+    'panda',
+    'leopard',
+    'cheetah',
+    'otter',
+    'squirrel'
+  ]
 
-  if (start < 0 || end <= start) return null
-
-  try {
-    return JSON.parse(cleaned.slice(start, end + 1))
-  } catch {
-    return null
+  if (plantWords.some(word => value.includes(word))) {
+    return 'Planta'
   }
-}
 
-function safeField(value) {
-  if (typeof value !== 'string') return UNKNOWN
-
-  const result = value.trim()
-
-  if (!result) return UNKNOWN
-
-  const lower = result.toLowerCase()
-
-  if (
-    lower === 'unknown' ||
-    lower === 'not recognized' ||
-    lower === 'not identified' ||
-    lower === 'n/a' ||
-    lower === 'null' ||
-    lower === 'desconocido' ||
-    lower === 'no reconocido' ||
-    lower === 'no reconocido(a)'
-  ) {
-    return UNKNOWN
+  if (insectWords.some(word => value.includes(word))) {
+    return 'Insecto'
   }
 
-  return result
+  if (animalWords.some(word => value.includes(word))) {
+    return 'Animal'
+  }
+
+  return 'Objeto'
 }
 
 export async function identifyImage(image, onProgress) {
-  const instruction = `
-Identifica el elemento principal de esta fotografía.
+  const model = await getClassifier(onProgress)
 
-Categoría: Planta, Animal, Insecto u Objeto.
+  onProgress?.({status: 'generating'})
 
-Devuelve JSON válido, únicamente.
-Usa español y respuestas breves.
-No inventes información.
-Si no reconoces un dato escribe "No reconocido(a)".
+  const predictions = await model(image, {
+    topk: 5
+  })
 
-Campos:
-category, name, scientificName, family, type,
-brand, model, originHabitat, material, function,
-diet, behavior, characteristics, care, description.
-
-Para plantas prioriza nombre, especie, familia,
-hábitat, características y cuidados.
-
-Para animales e insectos prioriza nombre, especie,
-familia, hábitat, alimentación y comportamiento.
-
-Para objetos prioriza nombre, tipo, marca,
-modelo, material y función.
-
-Todos los valores deben ser cadenas.
-
-{
-"category":"",
-"name":"",
-"scientificName":"",
-"family":"",
-"type":"",
-"brand":"",
-"model":"",
-"originHabitat":"",
-"material":"",
-"function":"",
-"diet":"",
-"behavior":"",
-"characteristics":"",
-"care":"",
-"description":""
-}
-`
-
-  const raw = await generateImageText(
-    image,
-    instruction,
-    onProgress,
-    128,
-    true
-  )
-
-  const parsed = extractJSON(raw)
-
-  if (
-    !parsed ||
-    typeof parsed !== 'object' ||
-    Array.isArray(parsed)
-  ) {
+  if (!Array.isArray(predictions) || !predictions.length) {
     throw new Error(
-      'No se pudo completar la identificación. Prueba con otra fotografía.'
+      'No se pudo reconocer la imagen. Prueba con otra fotografía.'
     )
   }
 
+  const best = predictions[0]
+
+  if (
+    !best ||
+    typeof best.label !== 'string' ||
+    !Number.isFinite(best.score)
+  ) {
+    throw new Error(
+      'El modelo no devolvió una identificación válida.'
+    )
+  }
+
+  if (best.score < 0.08) {
+    throw new Error(
+      'No se pudo reconocer claramente el elemento de la fotografía.'
+    )
+  }
+
+  const category = detectCategory(best.label)
+  const translatedName = await translateText(
+    best.label.replace(/_/g, ' ')
+  )
+
+  const name =
+    typeof translatedName === 'string' && translatedName.trim()
+      ? translatedName.trim()
+      : best.label.replace(/_/g, ' ')
+
+  const alternatives = predictions
+    .slice(1, 4)
+    .map(item => item.label?.replace(/_/g, ' '))
+    .filter(Boolean)
+    .join(', ')
+
+  onProgress?.({status: 'done'})
+
   return {
-    category: safeField(parsed.category),
-    name: safeField(parsed.name),
-    scientificName: safeField(parsed.scientificName),
-    family: safeField(parsed.family),
-    type: safeField(parsed.type),
-    brand: safeField(parsed.brand),
-    model: safeField(parsed.model),
-    originHabitat: safeField(parsed.originHabitat),
-    material: safeField(parsed.material),
-    function: safeField(parsed.function),
-    diet: safeField(parsed.diet),
-    behavior: safeField(parsed.behavior),
-    characteristics: safeField(parsed.characteristics),
-    care: safeField(parsed.care),
-    description: safeField(parsed.description)
+    category,
+    name,
+    scientificName: UNKNOWN,
+    family: UNKNOWN,
+    type: UNKNOWN,
+    brand: UNKNOWN,
+    model: UNKNOWN,
+    originHabitat: UNKNOWN,
+    material: UNKNOWN,
+    function: UNKNOWN,
+    diet: UNKNOWN,
+    behavior: UNKNOWN,
+    characteristics: `Confianza del modelo: ${Math.round(best.score * 100)}%.`,
+    care: UNKNOWN,
+    description: alternatives
+      ? `Otras posibilidades: ${alternatives}.`
+      : UNKNOWN
   }
 }
 
