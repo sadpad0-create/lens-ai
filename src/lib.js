@@ -1,3 +1,4 @@
+// lib.js
 
 import {createContext,useContext} from 'react'
 
@@ -54,17 +55,9 @@ async function tx(mode,fn){
       const t=d.transaction('h',mode)
       const request=fn(t.objectStore('h'))
 
-      t.oncomplete=()=>{
-        finish(ok,request?.result)
-      }
-
-      t.onerror=()=>{
-        finish(no,t.error)
-      }
-
-      t.onabort=()=>{
-        finish(no,t.error||new Error('Transaction aborted'))
-      }
+      t.oncomplete=()=>finish(ok,request?.result)
+      t.onerror=()=>finish(no,t.error)
+      t.onabort=()=>finish(no,t.error||new Error('Transaction aborted'))
     }catch(e){
       finish(no,e)
     }
@@ -134,8 +127,6 @@ export const onStatus=f=>{
 
 const LANGS=['spa','eng','por','fra']
 
-const OCR_LANGS=['spa','eng','spa+eng']
-
 const TRANSLATION_MODELS={
   'spa-eng':'Xenova/opus-mt-es-en',
   'eng-spa':'Xenova/opus-mt-en-es'
@@ -153,7 +144,6 @@ function idb(mode,fn){
       }
 
       const r=indexedDB.open('keyval-store')
-
       r.onerror=()=>ok(null)
 
       r.onsuccess=()=>{
@@ -436,7 +426,7 @@ export async function loadClassifier(quality,onProgress){
   }
 }
 
-/* OCR: procesamiento y extracción inteligente */
+/* OCR: limpieza que conserva fechas, horas y números */
 
 function cleanOcrText(value){
   return String(value||'')
@@ -454,42 +444,16 @@ function cleanOcrText(value){
       const letters=(line.match(/\p{L}/gu)||[]).length
       const numbers=(line.match(/\p{N}/gu)||[]).length
       const symbols=(line.match(/[^\p{L}\p{N}\s]/gu)||[]).length
-      const words=line.match(/\p{L}+/gu)||[]
 
-      if(letters+numbers===0)return false
-      if(symbols>letters+numbers)return false
+      if(!letters&&!numbers)return false
+      if(symbols>letters+numbers+2)return false
 
-      if(/^\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4}(\s+\d{1,2}:\d{2})?$/.test(line)){
-        return false
-      }
-
-      if(line.length<=2&&!/^\d{3,}$/.test(line)){
-        return false
-      }
-
-      if(words.length===1&&words[0].length<=2&&numbers===0){
-        return false
-      }
-
-      if(/[a-záéíóúñ]{2,}\d+[a-záéíóúñ]+/i.test(line)){
-        return false
-      }
-
-      const shortWords=words.filter(w=>w.length<=2).length
-
-      if(words.length>=3&&shortWords/words.length>.65){
-        return false
-      }
-
+      // No eliminar fechas, horas, números ni palabras cortas.
       return true
     })
     .join('\n')
     .trim()
 }
-
-const OCR_COMMON_WORDS=new Set((
-  'el la los las de del que y en un una es por para con como está son pero más también este esta así cómo tú yo nos ella él ellos mi tu su se me te lo le a al si porque cuando donde acostumbramos somos era fue ser estar hola mundo texto imagen título nombre fecha día año número información página leer escanear documento foto gracias buenos buenas sobre entre desde hasta todo toda todos todas the and that this is are was were of to in for with you your it not on from have has will what how who where when they we he she them their because but can hello world text image title name date number information page'
-).split(/\s+/))
 
 function lineQuality(line){
   const value=String(line.text||'').trim()
@@ -498,40 +462,11 @@ function lineQuality(line){
   const letters=(value.match(/\p{L}/gu)||[]).length
   const digits=(value.match(/\p{N}/gu)||[]).length
   const symbols=(value.match(/[^\p{L}\p{N}\s]/gu)||[]).length
-  const words=value.match(/\p{L}+/gu)||[]
 
   if(!letters&&!digits)return false
-  if(symbols>letters+digits)return false
+  if(symbols>letters+digits+2)return false
 
-  const confidence=Number(line.confidence)
-
-  if(Number.isFinite(confidence)&&confidence<42){
-    return false
-  }
-
-  if(words.length===1&&words[0].length<=2&&!digits){
-    return false
-  }
-
-  const suspicious=words.filter(word=>{
-    const w=word.toLowerCase()
-
-    if(w.length<=2)return true
-    if(OCR_COMMON_WORDS.has(w))return false
-    if(/\d/.test(w))return true
-    if(/[bcdfghjklmnpqrstvwxyz]{5,}/i.test(w))return true
-
-    return false
-  }).length
-
-  if(words.length>=2&&suspicious===words.length){
-    return false
-  }
-
-  if(words.length>=3&&suspicious/words.length>.7){
-    return false
-  }
-
+  // No descartar líneas por confianza o palabras poco comunes.
   return true
 }
 
@@ -542,29 +477,7 @@ function extractMainText(data){
     return cleanOcrText(data?.text)
   }
 
-  const heights=lines.map(line=>{
-    const b=line.bbox||{}
-    return Math.max(0,(b.y1||0)-(b.y0||0))
-  }).filter(n=>n>0)
-
-  const sorted=[...heights].sort((a,b)=>a-b)
-  const median=sorted.length
-    ?sorted[Math.floor(sorted.length/2)]
-    :0
-
-  const selected=lines.filter(line=>{
-    if(!lineQuality(line))return false
-
-    const b=line.bbox||{}
-    const height=Math.max(0,(b.y1||0)-(b.y0||0))
-
-    if(median&&height>0&&height<median*.25){
-      const value=String(line.text||'').trim()
-      if(value.length<4)return false
-    }
-
-    return true
-  })
+  const selected=lines.filter(line=>lineQuality(line))
 
   const result=selected
     .map(line=>String(line.text||'').trim())
@@ -699,8 +612,8 @@ export async function loadOcr(lang,onPct){
         confidence:Number(best.confidence)||0,
         words:(best.words||[])
           .filter(word=>
-            Number(word.confidence)>=45&&
-            String(word.text||'').trim().length>2
+            Number(word.confidence)>=25&&
+            String(word.text||'').trim().length>0
           )
           .map(word=>({
             text:word.text,
@@ -754,91 +667,100 @@ export async function loadOcr(lang,onPct){
   }
 }
 
-/* Detección de idioma mejorada */
+/* Detección de idioma español e inglés */
+
+const LANGUAGE_WORDS={
+  spa:new Set((
+    'el la los las de del que y en un una unos unas es por para con '+
+    'como está están son pero más también este esta estos estas así '+
+    'cómo tú yo nosotros nos ella él ellos ellas mi mis tu tus su sus '+
+    'se me te lo le al si sí porque cuando donde quién qué cuál hay '+
+    'fue era ser estar tiene tienen desde hasta sobre entre página '+
+    'fecha día año número texto imagen nombre documento gracias hola'
+  ).split(/\s+/)),
+
+  eng:new Set((
+    'the and that this these those is are was were of to in for with '+
+    'you your it its not on from have has had will what how who where '+
+    'when they them their we our he she his her can could would should '+
+    'do does did but or if because there here about which while after '+
+    'before than then also some any all each page date day year number '+
+    'text image name document hello thanks please welcome'
+  ).split(/\s+/)),
+
+  por:new Set((
+    'não uma umas uns os as do da dos das com está estão são você '+
+    'vocês mais para por que como também isso esse essa obrigado'
+  ).split(/\s+/)),
+
+  fra:new Set((
+    'le la les des une un est sont et pour avec dans pas vous sur '+
+    'mais cette ce qui que nous ils elles leur bonjour merci'
+  ).split(/\s+/))
+}
 
 export function detectLanguage(text){
   const value=String(text||'')
     .toLowerCase()
     .normalize('NFC')
 
-  if(!value.trim()){
+  const words=value.match(/\p{L}+/gu)||[]
+
+  if(!words.length){
     return {language:'spa',confidence:0}
   }
 
-  const words=value.match(/\p{L}+/gu)||[]
-  const has=word=>words.includes(word)
+  const scores={spa:0,eng:0,por:0,fra:0}
 
-  const spanishWords=[
-    'el','la','los','las','de','del','que','y','en',
-    'un','una','es','por','para','con','como','está',
-    'son','pero','más','también','este','esta','así',
-    'cómo','tú','yo','nos','ella','él','ellos','ellas',
-    'mi','tu','su','sus','se','me','te','lo','le',
-    'a','al','si','sí','porque','cuando','donde',
-    'acostumbramos','somos','era','fue','ser','estar'
-  ]
-
-  const englishWords=[
-    'the','and','that','this','is','are','was','were',
-    'of','to','in','for','with','you','your','it',
-    'not','on','from','have','has','will','what',
-    'how','who','where','when','they','we','he',
-    'she','them','their','because','but','can'
-  ]
-
-  const portugueseWords=[
-    'não','uma','umas','os','as','do','da','dos',
-    'das','com','está','são','você','vocês','mais'
-  ]
-
-  const frenchWords=[
-    'le','la','les','des','une','un','est','sont',
-    'et','pour','avec','dans','pas','vous','sur',
-    'mais','cette','ce','qui'
-  ]
-
-  const count=list=>words.filter(w=>list.includes(w)).length
-
-  let spa=count(spanishWords)
-  let eng=count(englishWords)
-  let por=count(portugueseWords)
-  let fra=count(frenchWords)
-
-  if(/[áéíóúñ¿¡]/i.test(value)){
-    spa+=2
+  for(const word of words){
+    for(const lang of Object.keys(LANGUAGE_WORDS)){
+      if(LANGUAGE_WORDS[lang].has(word)){
+        scores[lang]+=1
+      }
+    }
   }
 
-  if([
-    'así','cómo','tú','ella','nos','acostumbramos'
-  ].some(has)){
-    spa+=3
+  // Caracteres propios de algunos idiomas.
+  if(/[áéíóúñ¿¡]/i.test(value))scores.spa+=3
+  if(/[ãõ]/i.test(value))scores.por+=3
+  if(/[àâçèêëîïôùûüÿœ]/i.test(value))scores.fra+=3
+
+  // Palabras distintivas para textos breves.
+  if(/\b(hola|buenos|buenas|gracias|documento|página|fecha|estoy|tengo|puedo)\b/i.test(value)){
+    scores.spa+=3
   }
 
-  const scores={spa,eng,por,fra}
+  if(/\b(hello|thanks|please|welcome|document|today|name|good|have|want|need|this|that)\b/i.test(value)){
+    scores.eng+=3
+  }
+
+  if(/\b(obrigado|obrigada|olá|você|vocês|não)\b/i.test(value)){
+    scores.por+=3
+  }
+
+  if(/\b(bonjour|merci|aujourd'hui|vous|avec|pour)\b/i.test(value)){
+    scores.fra+=3
+  }
 
   const ranked=Object.entries(scores)
     .sort((a,b)=>b[1]-a[1])
 
   const [language,score]=ranked[0]
   const second=ranked[1][1]
+  const total=Object.values(scores).reduce((a,b)=>a+b,0)
 
   if(score===0){
-    return {language:'spa',confidence:.15}
+    return {language:'spa',confidence:0.15}
   }
 
-  if(language!=='spa'&&spa>=score-1){
-    return {
-      language:'spa',
-      confidence:.65
-    }
-  }
+  const confidence=score===second
+    ?0.35
+    :Math.min(.99,(score-second+1)/(score+2))
 
+  // Si hay muy pocas pistas, no fingir certeza.
   return {
     language,
-    confidence:Math.min(
-      .99,
-      score/Math.max(1,score+second)
-    )
+    confidence:Math.min(confidence,total<2?.45:confidence)
   }
 }
 
@@ -919,11 +841,21 @@ async function loadTranslator(source,target,onProgress){
   }
 }
 
+function isDateOrTime(value){
+  const text=String(value||'').trim()
+
+  return (
+    /^\d{1,4}[\/.-]\d{1,2}[\/.-]\d{1,4}$/.test(text)||
+    /^\d{1,2}:\d{2}(:\d{2})?$/.test(text)||
+    /^\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4}\s+\d{1,2}:\d{2}$/.test(text)||
+    /^\d{4}$/.test(text)
+  )
+}
+
 export async function translateText(text,source,target,onProgress){
   const input=String(text||'').trim()
 
   if(!input)return ''
-
   if(source===target)return input
 
   const modelKey=source+'-'+target
@@ -934,7 +866,7 @@ export async function translateText(text,source,target,onProgress){
 
   const instance=await loadTranslator(source,target,onProgress)
 
-  const paragraphs=input.split(/\n+/)
+  const paragraphs=input.split('\n')
   const translated=[]
 
   for(const paragraph of paragraphs){
@@ -942,6 +874,12 @@ export async function translateText(text,source,target,onProgress){
 
     if(!part){
       translated.push('')
+      continue
+    }
+
+    // No enviar fechas y horas aisladas al traductor.
+    if(isDateOrTime(part)){
+      translated.push(part)
       continue
     }
 
@@ -953,7 +891,11 @@ export async function translateText(text,source,target,onProgress){
       ?result[0]?.translation_text
       :result?.translation_text
 
-    translated.push(output||part)
+    translated.push(
+      typeof output==='string'&&output.trim()
+        ?output.trim()
+        :part
+    )
   }
 
   return translated.join('\n').trim()
@@ -985,7 +927,7 @@ export async function verify(id){
     if(kind==='classifier'){
       await m.run(c.toDataURL())
     }else if(kind==='ocr'){
-      if(!/HOLA|123/i.test(await m.read(c))){
+      if(!/HOLA|123/i.test(await m.read(c.toDataURL()))){
         throw new Error('ocr')
       }
     }else{
