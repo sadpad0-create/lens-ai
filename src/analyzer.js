@@ -297,7 +297,7 @@ Do not invent details.
     false
   )
 
-  return translateText(text, 'eng', 'spa')
+  return text
 }
 
 // Opciones de identificación para MobileCLIP
