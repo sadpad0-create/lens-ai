@@ -420,7 +420,6 @@ function cleanOcrText(value){
     .replace(/\r/g,'')
     .split('\n')
     .map(line=>line
-      // Conserva letras, números, puntuación, símbolos y emojis.
       .replace(/[^\p{L}\p{N}\p{M}\p{P}\p{S}\s\u200D\uFE0F]/gu,' ')
       .replace(/[ \t]{2,}/g,' ')
       .trim()
@@ -432,10 +431,8 @@ function cleanOcrText(value){
       const numbers=(line.match(/\p{N}/gu)||[]).length
       const emojis=countOcrEmoji(line)
 
-      // No descartar líneas formadas únicamente por emojis.
       if(!letters&&!numbers&&!emojis)return false
 
-      // No contar emojis como ruido o símbolos basura.
       const withoutEmoji=line.replace(/\p{Extended_Pictographic}/gu,'')
       const symbols=(withoutEmoji.match(/[^\p{L}\p{N}\s]/gu)||[]).length
 
@@ -479,13 +476,252 @@ function extractMainText(data){
   return cleanOcrText(result)||cleanOcrText(data?.text)
 }
 
-async function prepareOcrImage(src){
-  const image=await new Promise((resolve,reject)=>{
+/* DETECTOR VISUAL DE EMOJIS */
+
+function loadImage(src){
+  return new Promise((resolve,reject)=>{
     const img=new Image()
     img.onload=()=>resolve(img)
-    img.onerror=reject
+    img.onerror=()=>reject(new Error('No se pudo cargar la imagen'))
     img.src=src
   })
+}
+
+function colorInfo(r,g,b){
+  r/=255
+  g/=255
+  b/=255
+
+  const max=Math.max(r,g,b)
+  const min=Math.min(r,g,b)
+  const delta=max-min
+
+  let hue=0
+
+  if(delta){
+    if(max===r)hue=60*(((g-b)/delta)%6)
+    else if(max===g)hue=60*((b-r)/delta+2)
+    else hue=60*((r-g)/delta+4)
+  }
+
+  if(hue<0)hue+=360
+
+  return {
+    hue,
+    saturation:max===0?0:delta/max,
+    brightness:max
+  }
+}
+
+function visualEmojiCandidates(data,width,height){
+  const total=width*height
+  const mask=new Uint8Array(total)
+  const visited=new Uint8Array(total)
+
+  for(let i=0;i<total;i++){
+    const p=i*4
+    const c=colorInfo(data[p],data[p+1],data[p+2])
+
+    if(
+      c.saturation>.48&&
+      c.brightness>.35&&
+      c.brightness<.99
+    ){
+      mask[i]=1
+    }
+  }
+
+  const stack=new Int32Array(total)
+  const found=new Set()
+
+  for(let start=0;start<total;start++){
+    if(!mask[start]||visited[start])continue
+
+    let top=0
+    stack[top++]=start
+    visited[start]=1
+
+    let minX=width
+    let minY=height
+    let maxX=0
+    let maxY=0
+    let area=0
+    let hueTotal=0
+    let saturationTotal=0
+
+    const rowWidths=new Uint16Array(height)
+
+    while(top){
+      const index=stack[--top]
+      const x=index%width
+      const y=Math.floor(index/width)
+
+      minX=Math.min(minX,x)
+      maxX=Math.max(maxX,x)
+      minY=Math.min(minY,y)
+      maxY=Math.max(maxY,y)
+
+      area++
+      rowWidths[y]++
+
+      const p=index*4
+      const c=colorInfo(data[p],data[p+1],data[p+2])
+
+      hueTotal+=c.hue
+      saturationTotal+=c.saturation
+
+      for(let dy=-1;dy<=1;dy++){
+        for(let dx=-1;dx<=1;dx++){
+          if(!dx&&!dy)continue
+
+          const nx=x+dx
+          const ny=y+dy
+
+          if(nx<0||ny<0||nx>=width||ny>=height)continue
+
+          const next=ny*width+nx
+
+          if(mask[next]&&!visited[next]){
+            visited[next]=1
+            stack[top++]=next
+          }
+        }
+      }
+    }
+
+    const boxW=maxX-minX+1
+    const boxH=maxY-minY+1
+
+    if(area<18||area>2200||boxW<7||boxH<7)continue
+
+    const ratio=boxW/boxH
+    const fill=area/(boxW*boxH)
+    const hue=hueTotal/area
+    const saturation=saturationTotal/area
+
+    let topWidth=0
+    let bottomWidth=0
+
+    for(let y=minY;y<=maxY;y++){
+      const relative=(y-minY)/boxH
+
+      if(relative<.25){
+        topWidth=Math.max(topWidth,rowWidths[y])
+      }
+
+      if(relative>.75){
+        bottomWidth=Math.max(bottomWidth,rowWidths[y])
+      }
+    }
+
+    const red=hue<18||hue>335
+    const yellow=hue>=38&&hue<=68
+    const orange=hue>=15&&hue<38
+
+    // Corazón: silueta aproximadamente simétrica y estrecha abajo.
+    if(
+      red&&
+      ratio>.68&&ratio<1.45&&
+      bottomWidth<boxW*.58&&
+      topWidth>boxW*.30&&
+      fill>.24&&fill<.88
+    ){
+      found.add('❤️')
+      continue
+    }
+
+    // Cara amarilla: región compacta y casi circular.
+    if(
+      yellow&&
+      ratio>.78&&ratio<1.25&&
+      fill>.48&&
+      saturation>.48
+    ){
+      found.add('😀')
+      continue
+    }
+
+    // Estrella: región amarilla irregular y menos compacta.
+    if(
+      yellow&&
+      ratio>.65&&ratio<1.5&&
+      fill>.16&&fill<.53&&
+      boxW>=10&&boxH>=10
+    ){
+      found.add('⭐')
+      continue
+    }
+
+    // Fuego: región naranja o rojiza, alargada verticalmente.
+    if(
+      (orange||red)&&
+      ratio>.45&&ratio<1.05&&
+      fill>.22&&fill<.78&&
+      boxH>=12
+    ){
+      found.add('🔥')
+    }
+  }
+
+  return [...found]
+}
+
+async function detectVisualEmojis(src){
+  try{
+    const image=await loadImage(src)
+
+    const maxSide=360
+    const scale=Math.min(
+      1,
+      maxSide/Math.max(image.naturalWidth,image.naturalHeight)
+    )
+
+    const canvas=document.createElement('canvas')
+
+    canvas.width=Math.max(1,Math.round(image.naturalWidth*scale))
+    canvas.height=Math.max(1,Math.round(image.naturalHeight*scale))
+
+    const ctx=canvas.getContext('2d',{willReadFrequently:true})
+
+    if(!ctx)return []
+
+    ctx.drawImage(image,0,0,canvas.width,canvas.height)
+
+    const frame=ctx.getImageData(
+      0,0,
+      canvas.width,
+      canvas.height
+    )
+
+    return visualEmojiCandidates(
+      frame.data,
+      canvas.width,
+      canvas.height
+    )
+  }catch(e){
+    console.warn('LENS visual emoji detection:',e)
+    return []
+  }
+}
+
+function mergeVisualEmojis(text,emojis){
+  const result=String(text||'').trim()
+
+  const missing=emojis.filter(emoji=>
+    !result.includes(emoji)
+  )
+
+  if(!missing.length)return result
+
+  return result
+    ?result+'\n'+missing.join(' ')
+    :missing.join(' ')
+}
+
+/* PREPARACIÓN DE IMAGEN OCR */
+
+async function prepareOcrImage(src){
+  const image=await loadImage(src)
 
   const originalWidth=image.naturalWidth
   const originalHeight=image.naturalHeight
@@ -536,6 +772,8 @@ function scoreOcr(data){
     emojis*2+
     lines*1.5
 }
+
+/* MOTOR OCR */
 
 export async function loadOcr(lang,onPct){
   const id='ocr:'+lang
@@ -597,8 +835,17 @@ export async function loadOcr(lang,onPct){
         ?second.data
         :first.data
 
+      let text=extractMainText(best)
+
+      // Detección visual independiente del reconocimiento de texto.
+      const visualEmojis=await detectVisualEmojis(src)
+
+      if(closed)throw new Error('OCR worker is closed')
+
+      text=mergeVisualEmojis(text,visualEmojis)
+
       return {
-        text:extractMainText(best),
+        text,
         confidence:Number(best.confidence)||0,
         words:(best.words||[])
           .filter(word=>
@@ -608,7 +855,8 @@ export async function loadOcr(lang,onPct){
           .map(word=>({
             text:word.text,
             confidence:word.confidence
-          }))
+          })),
+        visualEmojis
       }
     }
 
@@ -869,8 +1117,6 @@ function isDateOrTime(value){
     /^\d+$/.test(text)
   )
 }
-
-/* Textos cortos: una sola inferencia */
 
 function splitTranslationText(text,max=600){
   const value=String(text||'').replace(/[ \t]+/g,' ').trim()
