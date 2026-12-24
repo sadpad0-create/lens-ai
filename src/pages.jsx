@@ -184,7 +184,6 @@ export function Scanner(){
 
   async function scan(){
     kill()
-
     const id=run.current
 
     setErr('')
@@ -204,8 +203,9 @@ export function Scanner(){
 
       if(id!==run.current)return
 
-      // Reconocimiento combinado en español e inglés.
-      const w=await loadOcr('spa+eng',setPct)
+      const w=await loadOcr('spa+eng',value=>{
+        if(id===run.current)setPct(value)
+      })
 
       if(id!==run.current){
         await w.close()
@@ -219,54 +219,61 @@ export function Scanner(){
       if(id!==run.current)return
 
       if(!original){
-        toast(t(
-          'No se encontró texto.',
-          'No text found.'
-        ))
+        toast(t('No se encontró texto.','No text found.'))
         return
       }
 
       const detected=detectLanguage(original)
-      const sourceLang=detected?.language||'spa'
+      const sourceLang=detected?.language
+      const confidence=detected?.confidence||0
 
-      setSource(sourceLang)
+      if(
+        !['spa','eng'].includes(sourceLang)||
+        confidence<0.45
+      ){
+        setSource('')
+
+        toast(t(
+          'No pude identificar con seguridad el idioma. Se conserva el texto original.',
+          'Could not identify the language confidently. Original text preserved.'
+        ))
+      }else{
+        setSource(sourceLang)
+      }
 
       let result=original
 
-      // No traducir si el idioma ya coincide.
-      if(sourceLang!==target){
+      if(
+        ['spa','eng'].includes(sourceLang)&&
+        confidence>=0.45&&
+        sourceLang!==target
+      ){
+        setTranslating(true)
+        setPct(0)
 
-        const supported=
-          (sourceLang==='spa'&&target==='eng')||
-          (sourceLang==='eng'&&target==='spa')
+        try{
+          result=await translateText(
+            original,
+            sourceLang,
+            target,
+            value=>{
+              if(id===run.current)setPct(value)
+            }
+          )
+        }catch(e){
+          console.error('LENS translation:',e)
+          result=original
 
-        if(supported){
-          setTranslating(true)
-
-          try{
-            result=await translateText(
-              original,
-              sourceLang,
-              target,
-              setPct
+          toast(
+            e?.message||
+            t(
+              'No se pudo completar la traducción. Se conserva el texto original.',
+              'Translation could not be completed. Original text preserved.'
             )
-          }catch{
-            result=original
-
-            toast(t(
-              'No se pudo traducir. Se conserva el texto original.',
-              'Translation failed. Original text preserved.'
-            ))
-          }
-
-          if(id!==run.current)return
-
-        }else{
-          toast(t(
-            'La traducción sin conexión todavía no está disponible para este idioma.',
-            'Offline translation is not available for this language yet.'
-          ))
+          )
         }
+
+        if(id!==run.current)return
       }
 
       if(id!==run.current)return
@@ -275,11 +282,16 @@ export function Scanner(){
       await save('ocr',result,image)
 
     }catch(e){
+      console.error('LENS scanner:',e)
+
       if(id===run.current){
-        setErr(t(
-          'No se pudo leer la imagen. Comprueba que los modelos estén descargados.',
-          'Could not read the image. Check that the models are downloaded.'
-        ))
+        setErr(
+          e?.message||
+          t(
+            'No se pudo leer la imagen. Comprueba que los modelos estén descargados.',
+            'Could not read the image. Check that the models are downloaded.'
+          )
+        )
       }
     }finally{
       if(id===run.current){
@@ -306,15 +318,12 @@ export function Scanner(){
     setFile(f)
   }
 
-  const clear=()=>{
-    changeImage(null)
-  }
+  const clear=()=>changeImage(null)
 
   const download=()=>{
-    const blob=new Blob(
-      [text],
-      {type:'text/plain;charset=utf-8'}
-    )
+    const blob=new Blob([text],{
+      type:'text/plain;charset=utf-8'
+    })
 
     const a=document.createElement('a')
     const objectUrl=URL.createObjectURL(blob)
@@ -323,9 +332,7 @@ export function Scanner(){
     a.download='lens-ai.txt'
     a.click()
 
-    setTimeout(()=>{
-      URL.revokeObjectURL(objectUrl)
-    },1000)
+    setTimeout(()=>URL.revokeObjectURL(objectUrl),1000)
   }
 
   const languageName=code=>({
@@ -367,7 +374,7 @@ export function Scanner(){
       </button>
 
       <button
-        disabled={!url}
+        disabled={!url||pct!==null}
         onClick={clear}
       >
         <Eraser/>
@@ -593,7 +600,6 @@ export function Notice({id}){
     }
 
     check()
-
     const off=onStatus(check)
 
     return ()=>{
