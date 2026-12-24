@@ -1,14 +1,9 @@
 
 import {
   AutoProcessor,
-  AutoTokenizer,
   AutoModelForVision2Seq,
-  CLIPTextModelWithProjection,
-  CLIPVisionModelWithProjection,
-  RawImage,
   load_image,
-  dot,
-  softmax,
+  pipeline,
   env
 } from '@huggingface/transformers'
 
@@ -20,7 +15,6 @@ const YOLO_URL =
 
 const VLM_ID = 'HuggingFaceTB/SmolVLM-256M-Instruct'
 const MOBILE_MODEL = 'Xenova/mobileclip_s0'
-const MOBILE_REVISION = '84ee7b67dba4d57cc6e55b9362959879e713f6f6'
 
 let detector = null
 let detectorPromise = null
@@ -97,57 +91,22 @@ async function getDescriptionModel(onProgress) {
 }
 
 // MobileCLIP S0 para Vision AI
-// Carga manual de los modelos de texto e imagen
 async function getClassifier(onProgress) {
   if (classifier) return classifier
 
   if (!classifierPromise) {
-    classifierPromise = (async () => {
-      const tokenizer = await AutoTokenizer.from_pretrained(
-        MOBILE_MODEL,
-        {
-          revision: MOBILE_REVISION,
-          progress_callback: onProgress
-        }
-      )
-
-      const textModel = await CLIPTextModelWithProjection.from_pretrained(
-        MOBILE_MODEL,
-        {
-          revision: MOBILE_REVISION,
-          device: 'wasm',
-          progress_callback: onProgress
-        }
-      )
-
-      const processor = await AutoProcessor.from_pretrained(
-        MOBILE_MODEL,
-        {
-          revision: MOBILE_REVISION,
-          progress_callback: onProgress
-        }
-      )
-
-      const visionModel = await CLIPVisionModelWithProjection.from_pretrained(
-        MOBILE_MODEL,
-        {
-          revision: MOBILE_REVISION,
-          device: 'wasm',
-          progress_callback: onProgress
-        }
-      )
-
-      classifier = {
-        tokenizer,
-        textModel,
-        processor,
-        visionModel
+    classifierPromise = pipeline(
+      'zero-shot-image-classification',
+      MOBILE_MODEL,
+      {
+        device: 'wasm',
+        progress_callback: onProgress
       }
-
-      return classifier
-    })().catch(error => {
+    ).then(model => {
+      classifier = model
+      return model
+    }).catch(error => {
       classifierPromise = null
-      classifier = null
       throw error
     })
   }
@@ -377,56 +336,16 @@ export async function identifyImage(image, onProgress) {
 
   onProgress?.({status: 'generating'})
 
-  // Preparar la imagen
-  const inputImage = await RawImage.read(image)
-  const imageInputs = await model.processor(inputImage)
-
-  // Obtener características visuales
-  const imageOutput = await model.visionModel(imageInputs)
-
-  const normalizedImageEmbeds =
-    imageOutput.image_embeds.normalize().tolist()
-
-  // Preparar las etiquetas
-  const texts = CANDIDATES.map(item => item.label)
-
-  const textInputs = model.tokenizer(
-    texts,
-    {
-      padding: 'max_length',
-      truncation: true
-    }
+  const predictions = await model(
+    image,
+    CANDIDATES.map(item => item.label)
   )
 
-  // Obtener características de texto
-  const textOutput = await model.textModel(textInputs)
-
-  const normalizedTextEmbeds =
-    textOutput.text_embeds.normalize().tolist()
-
-  // Comparar imagen con las etiquetas
-  const probabilities = normalizedImageEmbeds.map(imageVector =>
-    softmax(
-      normalizedTextEmbeds.map(textVector =>
-        100 * dot(imageVector, textVector)
-      )
-    )
-  )
-
-  const scores = probabilities[0]
-
-  if (!Array.isArray(scores) || !scores.length) {
+  if (!Array.isArray(predictions) || !predictions.length) {
     throw new Error(
       'No se pudo reconocer la imagen. Prueba con otra fotografía.'
     )
   }
-
-  const predictions = scores
-    .map((score, index) => ({
-      label: CANDIDATES[index].label,
-      score
-    }))
-    .sort((a, b) => b.score - a.score)
 
   const best = predictions[0]
 
