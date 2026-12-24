@@ -1,4 +1,3 @@
-
 import {createContext,useContext} from 'react'
 
 export const App=createContext()
@@ -101,12 +100,21 @@ export const clsId=q=>q==='high'
 
 export const ANALYZER_MODELS={
   detector:'https://huggingface.co/unileon-robotics/YOLO26-ONNX/resolve/main/yolo26n.onnx',
-  description:'HuggingFaceTB/SmolVLM-256M-Instruct'
+  description:'HuggingFaceTB/SmolVLM-256M-Instruct',
+  mobileclip:'Xenova/mobileclip_s0'
 }
 
 export const ANALYZER_IDS={
   detector:'analyzer:yolo26n',
   description:'analyzer:smolvlm'
+}
+
+export const MOBILECLIP_ID='analyzer:mobileclip'
+
+export const LAB_MODELS={
+  yolo:ANALYZER_IDS.detector,
+  smolvlm:ANALYZER_IDS.description,
+  mobileclip:MOBILECLIP_ID
 }
 
 /* ESTADOS */
@@ -228,11 +236,13 @@ export async function inventory(){
   disk['ocr:spa+eng']=disk['ocr:spa']&&disk['ocr:eng']
 
   /*
-   * Los modelos del nuevo analizador se descargan
+   * Los modelos del Analyzer se descargan
    * desde Hugging Face mediante Transformers/YOLO.
    */
+
   const detectorUrl=ANALYZER_MODELS.detector
   const descriptionId=ANALYZER_MODELS.description
+  const mobileclipId=ANALYZER_MODELS.mobileclip
 
   disk[ANALYZER_IDS.detector]=hf.some(u=>
     u.includes('yolo26n.onnx')||
@@ -242,6 +252,12 @@ export async function inventory(){
   disk[ANALYZER_IDS.description]=hf.some(u=>
     u.includes(descriptionId.replace('/','%2F'))||
     u.includes(descriptionId)
+  )
+
+  disk[MOBILECLIP_ID]=hf.some(u=>
+    u.includes('mobileclip_s0')||
+    u.includes('mobileclip%5Fs0')||
+    u.includes(mobileclipId.replace('/','%2F'))
   )
 
   const offline={}
@@ -280,7 +296,9 @@ export async function wipeData(){
         ['fast','high'].some(q=>r.url.includes(clsId(q)+'/'))||
         Object.values(TRANSLATION_MODELS).some(m=>r.url.includes(m+'/'))||
         r.url.includes('yolo26n.onnx')||
-        r.url.includes('SmolVLM-256M-Instruct')
+        r.url.includes('SmolVLM-256M-Instruct')||
+        r.url.includes('mobileclip_s0')||
+        r.url.includes('mobileclip%5Fs0')
       ){
         await c.delete(r)
       }
@@ -1344,6 +1362,82 @@ export async function verify(id){
   g.fillText('HOLA 123',30,130)
 
   const [kind,v]=id.split(':')
+
+  if(kind==='analyzer'){
+    try{
+      setStatus(id,{
+        phase:'loading',
+        progress:0,
+        error:false,
+        ok:false
+      })
+
+      const analyzer=await import('./analyzer')
+
+      await analyzer.preloadAnalyzerModel(
+        id,
+        info=>{
+          const event=info?.status
+
+          if(event==='ready'||event==='done'){
+            setStatus(id,{
+              phase:null,
+              progress:100,
+              ok:true,
+              error:false
+            })
+            return
+          }
+
+          if(event==='loading'||event==='generating'){
+            setStatus(id,{
+              phase:'loading',
+              error:false
+            })
+            return
+          }
+
+          if(event==='download'||event==='initiate'){
+            setStatus(id,{
+              phase:'downloading',
+              error:false
+            })
+          }
+
+          if(typeof info?.progress==='number'){
+            const progress=Math.max(
+              0,
+              Math.min(100,Math.round(info.progress))
+            )
+
+            setStatus(id,{
+              phase:progress>=100?'loading':'downloading',
+              progress,
+              error:false
+            })
+          }
+        }
+      )
+
+      setStatus(id,{
+        phase:null,
+        progress:100,
+        ok:true,
+        error:false
+      })
+
+      return true
+
+    }catch(e){
+      setStatus(id,{
+        phase:null,
+        error:true,
+        ok:false
+      })
+
+      throw e
+    }
+  }
 
   const m=await(
     kind==='classifier'
