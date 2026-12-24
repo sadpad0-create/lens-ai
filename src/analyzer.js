@@ -1,9 +1,14 @@
 
 import {
   AutoProcessor,
+  AutoTokenizer,
   AutoModelForVision2Seq,
+  CLIPTextModelWithProjection,
+  CLIPVisionModelWithProjection,
+  RawImage,
   load_image,
-  pipeline,
+  dot,
+  softmax,
   env
 } from '@huggingface/transformers'
 
@@ -19,8 +24,10 @@ const MOBILE_MODEL = 'Xenova/mobileclip_s0'
 let detector = null
 let detectorPromise = null
 let descriptionPromise = null
+
 let classifier = null
 let classifierPromise = null
+let candidateEmbeddingsPromise = null
 
 const UNKNOWN = 'No reconocido(a)'
 
@@ -90,22 +97,48 @@ async function getDescriptionModel(onProgress) {
   return descriptionPromise
 }
 
-// MobileCLIP S0 para Vision AI
+// MobileCLIP S0: modelos separados
 async function getClassifier(onProgress) {
   if (classifier) return classifier
 
   if (!classifierPromise) {
-    classifierPromise = pipeline(
-      'zero-shot-image-classification',
-      MOBILE_MODEL,
-      {
-        device: 'wasm',
-        progress_callback: onProgress
+    classifierPromise = (async () => {
+      const tokenizer = await AutoTokenizer.from_pretrained(
+        MOBILE_MODEL,
+        {progress_callback: onProgress}
+      )
+
+      const textModel = await CLIPTextModelWithProjection.from_pretrained(
+        MOBILE_MODEL,
+        {
+          device: 'wasm',
+          progress_callback: onProgress
+        }
+      )
+
+      const processor = await AutoProcessor.from_pretrained(
+        MOBILE_MODEL,
+        {progress_callback: onProgress}
+      )
+
+      const visionModel = await CLIPVisionModelWithProjection.from_pretrained(
+        MOBILE_MODEL,
+        {
+          device: 'wasm',
+          progress_callback: onProgress
+        }
+      )
+
+      const models = {
+        tokenizer,
+        textModel,
+        processor,
+        visionModel
       }
-    ).then(model => {
-      classifier = model
-      return model
-    }).catch(error => {
+
+      classifier = models
+      return models
+    })().catch(error => {
       classifierPromise = null
       throw error
     })
@@ -330,18 +363,74 @@ const CANDIDATE_MAP = new Map(
   CANDIDATES.map(item => [item.label, item])
 )
 
+// Preparar los textos una sola vez
+async function getCandidateEmbeddings(models) {
+  if (!candidateEmbeddingsPromise) {
+    candidateEmbeddingsPromise = (async () => {
+      const texts = CANDIDATES.map(item => item.label)
+
+      const inputs = models.tokenizer(
+        texts,
+        {
+          padding: 'max_length',
+          truncation: true
+        }
+      )
+
+      const output = await models.textModel(inputs)
+
+      return output.text_embeds
+        .normalize()
+        .tolist()
+    })().catch(error => {
+      candidateEmbeddingsPromise = null
+      throw error
+    })
+  }
+
+  return candidateEmbeddingsPromise
+}
+
 // Vision AI
 export async function identifyImage(image, onProgress) {
-  const model = await getClassifier(onProgress)
+  const models = await getClassifier(onProgress)
 
   onProgress?.({status: 'generating'})
 
-  const predictions = await model(
-    image,
-    CANDIDATES.map(item => item.label)
+  const candidateEmbeddings =
+    await getCandidateEmbeddings(models)
+
+  const inputImage = await RawImage.read(image)
+  const imageInputs = await models.processor(inputImage)
+
+  const output = await models.visionModel(imageInputs)
+
+  const imageEmbeddings = output.image_embeds
+    .normalize()
+    .tolist()
+
+  if (!imageEmbeddings?.length) {
+    throw new Error(
+      'No se pudo procesar la fotografía.'
+    )
+  }
+
+  const imageVector = imageEmbeddings[0]
+
+  const probabilities = softmax(
+    candidateEmbeddings.map(vector =>
+      100 * dot(imageVector, vector)
+    )
   )
 
-  if (!Array.isArray(predictions) || !predictions.length) {
+  const predictions = probabilities
+    .map((score, index) => ({
+      label: CANDIDATES[index].label,
+      score
+    }))
+    .sort((a, b) => b.score - a.score)
+
+  if (!predictions.length) {
     throw new Error(
       'No se pudo reconocer la imagen. Prueba con otra fotografía.'
     )
