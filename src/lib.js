@@ -408,7 +408,7 @@ export async function loadClassifier(quality,onProgress){
   }
 }
 
-/* OCR — SELECCIÓN DEL TEXTO PRINCIPAL */
+/* OCR — LIMPIEZA Y SELECCIÓN DE TEXTO */
 
 function countOcrEmoji(value){
   return (String(value||'').match(/\p{Extended_Pictographic}/gu)||[]).length
@@ -435,13 +435,16 @@ function cleanOcrText(value){
       const letters=(line.match(/\p{L}/gu)||[]).length
       const numbers=(line.match(/\p{N}/gu)||[]).length
 
-      if(!letters&&!numbers)return false
+      // Conserva también puntuación aislada.
+      if(!letters&&!numbers){
+        return /^[.…·•⋯]{1,20}$/.test(line)
+      }
 
       const emojis=countOcrEmoji(line)
       const withoutEmoji=line.replace(/\p{Extended_Pictographic}/gu,'')
       const symbols=(withoutEmoji.match(/[^\p{L}\p{N}\s]/gu)||[]).length
 
-      if(symbols>letters+numbers+2)return false
+      if(symbols>letters+numbers+5)return false
 
       return true
     })
@@ -467,13 +470,15 @@ function lineQuality(line){
   const letters=(value.match(/\p{L}/gu)||[]).length
   const digits=(value.match(/\p{N}/gu)||[]).length
 
-  if(!letters&&!isDateOrTime(value))return false
-  if(!letters&&!digits)return false
+  // Permite signos de puntuación independientes.
+  if(!letters&&!digits){
+    return /^[.…·•⋯]{1,20}$/.test(value)
+  }
 
   const withoutEmoji=value.replace(/\p{Extended_Pictographic}/gu,'')
   const symbols=(withoutEmoji.match(/[^\p{L}\p{N}\s]/gu)||[]).length
 
-  if(symbols>letters+digits+2)return false
+  if(symbols>letters+digits+5)return false
 
   return true
 }
@@ -550,41 +555,45 @@ function selectMainLines(lines){
 
   if(!heights.length){
     return valid
-      .filter(item=>item.confidence>=35)
+      .filter(item=>item.confidence>=15||/^[.…·•⋯]{1,20}$/.test(item.text))
       .map(item=>item.line)
   }
 
   const maxHeight=heights[heights.length-1]
   const median=heights[Math.floor(heights.length/2)]
 
+  // Líneas grandes y textos destacados.
   const anchors=valid.filter(item=>{
     const height=item.box?.height||0
     const letters=(item.text.match(/\p{L}/gu)||[]).length
     const digits=(item.text.match(/\p{N}/gu)||[]).length
     const length=letters+digits
 
-    if(!height)return item.confidence>=65&&length>=3
+    if(!height)return item.confidence>=15&&length>=1
 
     return (
       height>=maxHeight*.58||
-      (height>=median*.82&&item.confidence>=55)||
-      (height>=maxHeight*.42&&item.confidence>=82)
+      (height>=median*.82&&item.confidence>=35)||
+      (height>=maxHeight*.42&&item.confidence>=65)
     )
   })
 
   if(!anchors.length){
-    const fallback=valid
+    return valid
       .filter(item=>{
         const length=(item.text.match(/[\p{L}\p{N}]/gu)||[]).length
-        return item.confidence>=35&&length>=2
+        return (
+          item.confidence>=15||
+          /^[.…·•⋯]{1,20}$/.test(item.text)
+        )&&length>=1
       })
       .sort((a,b)=>{
         const scoreA=(a.box?.height||0)*.7+a.confidence*.3
         const scoreB=(b.box?.height||0)*.7+b.confidence*.3
         return scoreB-scoreA
       })
-
-    return fallback.slice(0,8).map(item=>item.line)
+      .slice(0,12)
+      .map(item=>item.line)
   }
 
   const selected=new Set(anchors)
@@ -600,9 +609,10 @@ function selectMainLines(lines){
     const letters=(item.text.match(/\p{L}/gu)||[]).length
     const digits=(item.text.match(/\p{N}/gu)||[]).length
     const isDate=isDateOrTime(item.text)
+    const isPunctuation=/^[.…·•⋯]{1,20}$/.test(item.text)
 
-    if(item.confidence<35&&!isDate)continue
-    if(height>0&&height<maxHeight*.30&&item.confidence<55)continue
+    if(item.confidence<15&&!isDate&&!isPunctuation)continue
+    if(height>0&&height<maxHeight*.20&&item.confidence<25&&!isDate&&!isPunctuation)continue
 
     const nearAnchor=anchors.some(anchor=>{
       const other=anchor.box
@@ -630,7 +640,7 @@ function selectMainLines(lines){
       )
     })
 
-    if(nearAnchor&&(letters+digits>=2||isDate)){
+    if(nearAnchor&&(letters+digits>=1||isDate||isPunctuation)){
       selected.add(item)
     }
   }
@@ -639,7 +649,10 @@ function selectMainLines(lines){
     .sort((a,b)=>{
       const ay=a.box?.centerY??0
       const by=b.box?.centerY??0
-      return ay-by
+
+      if(ay!==by)return ay-by
+
+      return (a.box?.x0??0)-(b.box?.x0??0)
     })
     .map(item=>item.line)
 }
@@ -658,7 +671,8 @@ function extractMainText(data){
     .filter(Boolean)
     .join('\n')
 
-  return cleanOcrText(result)||''
+  // Si el filtro no encuentra nada, recupera el texto completo.
+  return cleanOcrText(result)||cleanOcrText(data?.text)||''
 }
 
 /* PREPARACIÓN DE IMAGEN OCR */
