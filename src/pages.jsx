@@ -1,4 +1,3 @@
-
 import {useEffect,useRef,useState} from 'react'
 import {
   Upload,Copy,Download,Trash2,Eraser,
@@ -868,7 +867,7 @@ export function Notice({id}){
   </p>
 }
 
-/* AI LAB */
+/* AI LAB — OCHO MODELOS */
 
 export function Lab(){
   const {t,cfg,toast,online}=useApp()
@@ -878,135 +877,253 @@ export function Lab(){
   const [lang,setLang]=useState(cfg.lang==='en'?'eng':'spa')
   const [busy,setBusy]=useState('')
 
-  useEffect(()=>{
-    const check=()=>inventory().then(setInv,()=>{})
+  const refreshInventory=()=>{
+    inventory().then(setInv).catch(()=>{})
+  }
 
-    check()
+  useEffect(()=>{
+    refreshInventory()
 
     return onStatus(x=>{
       setS(x)
-      check()
     })
   },[])
 
   const test=async k=>{
+    if(busy)return
+
     setBusy(k)
 
     try{
       await verify(k)
-    }catch{
       toast(t(
-        'La verificación falló.',
-        'Verification failed.'
+        'Modelo verificado correctamente.',
+        'Model verified successfully.'
       ))
-    }
+    }catch(e){
+      console.error('LENS AI Lab:',e)
 
-    setBusy('')
+      toast(
+        e?.message||
+        t(
+          'La verificación falló.',
+          'Verification failed.'
+        )
+      )
+    }finally{
+      setBusy('')
+      refreshInventory()
+    }
   }
 
   const list=[
-    [
-      'objects',
-      'EfficientDet-Lite0',
-      t('Detecta 80 tipos de objetos','Detects 80 object types'),
-      'vision'
-    ],
-    [
-      'gestures',
-      'MediaPipe Gesture',
-      t('21 puntos por mano y 7 gestos','21 points per hand, 7 gestures'),
-      'gestures'
-    ],
-    [
-      'ocr:'+lang,
-      'Tesseract.js 5',
-      t('Texto en cuatro idiomas','Text in four languages'),
-      'scanner'
-    ],
-    [
-      'classifier:'+cfg.quality,
-      clsId(cfg.quality).split('/')[1],
-      t('Clasifica imágenes (1000 clases)','Classifies images (1000 classes)'),
-      'analyzer'
-    ]
+    {
+      id:'objects',
+      name:'EfficientDet-Lite0',
+      description:t(
+        'Detecta hasta 80 tipos de objetos.',
+        'Detects up to 80 object types.'
+      ),
+      href:'objects'
+    },
+    {
+      id:'gestures',
+      name:'MediaPipe Gesture',
+      description:t(
+        '21 puntos por mano y 7 gestos.',
+        '21 points per hand and 7 gestures.'
+      ),
+      href:'gestures'
+    },
+    {
+      id:'ocr:'+lang,
+      name:'Tesseract.js 5',
+      description:t(
+        'Reconocimiento de texto en cuatro idiomas.',
+        'Text recognition in four languages.'
+      ),
+      href:'scanner',
+      language:true
+    },
+    {
+      id:'classifier:fast',
+      name:'MobileViT Small',
+      description:t(
+        'Clasificación de imágenes rápida.',
+        'Fast image classification.'
+      ),
+      href:'objects'
+    },
+    {
+      id:'classifier:high',
+      name:'ViT Base Patch16',
+      description:t(
+        'Clasificación de imágenes de mayor calidad.',
+        'Higher-quality image classification.'
+      ),
+      href:'objects'
+    },
+    {
+      id:'analyzer:yolo26n',
+      name:'YOLO26n',
+      description:t(
+        'Detección de objetos y cuadros delimitadores.',
+        'Object detection and bounding boxes.'
+      ),
+      href:'analyzer'
+    },
+    {
+      id:'analyzer:smolvlm',
+      name:'SmolVLM-256M',
+      description:t(
+        'Descripción general de imágenes mediante visión y lenguaje.',
+        'General image descriptions using vision and language.'
+      ),
+      href:'analyzer'
+    },
+    {
+      id:'analyzer:mobileclip',
+      name:'MobileCLIP S0',
+      description:t(
+        'Identificación visual de plantas, animales e imágenes.',
+        'Visual identification of plants, animals and images.'
+      ),
+      href:'objects'
+    }
   ]
 
   const label=k=>{
     const x=s[k]||{}
     const d=inv.disk[k]
 
-    if(x.phase){
-      return x.phase==='downloading'
-        ?t('Descargando','Downloading')
-        :t('Cargando','Loading')
+    if(x.error){
+      return t('Error de carga','Loading error')
     }
 
-    if(x.error)return 'Error'
+    if(x.phase==='downloading'){
+      return t('Descargando modelo...','Downloading model...')
+    }
+
+    if(x.phase==='loading'){
+      return t('Preparando modelo...','Preparing model...')
+    }
 
     if(x.mem){
-      return x.ok
-        ?t('En memoria, funcionando correctamente','In memory, working')
-        :t('Cargado en memoria','Loaded in memory')
+      return t(
+        'En memoria, funcionando correctamente',
+        'In memory, working correctly'
+      )
     }
 
-    return !d
-      ?t('No descargado','Not downloaded')
-      :x.ok
-        ?t('Descargado, funcionó en esta sesión','Downloaded, worked this session')
-        :t('Descargado','Downloaded')
+    if(x.ok){
+      return t(
+        'Verificado correctamente',
+        'Verified successfully'
+      )
+    }
+
+    return d
+      ?t('Descargado','Downloaded')
+      :t('No descargado','Not downloaded')
   }
 
-  return (
-    <div className="grid">
-      {list.map(([k,n,d,href])=>
-        <div className="card" key={href}>
-          <h3>{n}</h3>
-          <p>{d}</p>
-          <p role="status">{label(k)}</p>
-
-          {inv.offline[k]&&
-            <p className="muted">
-              {t('Disponible sin conexión','Available offline')}
-            </p>
-          }
-
-          {href==='scanner'&&
-            <select
-              value={lang}
-              onChange={e=>setLang(e.target.value)}
-              aria-label="OCR"
-            >
-              <option value="spa">Español</option>
-              <option value="eng">English</option>
-              <option value="por">Português</option>
-              <option value="fra">Français</option>
-            </select>
-          }
-
-          <div className="row">
-            <a className="btn" href={'#'+href}>
-              {t('Probar','Try')}
-            </a>
-
-            <button
-              disabled={!!busy||(!online&&!inv.disk[k])}
-              onClick={()=>test(k)}
-            >
-              {busy===k
-                ?<i className="spin"/>
-                :<Download/>
-              }
-
-              {inv.disk[k]
-                ?t('Verificar','Verify')
-                :t('Descargar','Download')
-              }
-            </button>
-          </div>
-        </div>
+  return <>
+    <p className="muted">
+      {t(
+        'Gestiona y verifica los modelos utilizados por las herramientas de LENS AI.',
+        'Manage and verify the models used by LENS AI tools.'
       )}
+    </p>
+
+    <div className="grid">
+      {list.map(item=>{
+        const k=item.id
+        const x=s[k]||{}
+        const isBusy=busy===k
+        const progress=Number(x.progress)
+        const showProgress=
+          x.phase==='downloading'&&
+          Number.isFinite(progress)&&
+          progress>0
+
+        return (
+          <div className="card" key={k}>
+            <h3>{item.name}</h3>
+
+            <p>{item.description}</p>
+
+            <p role="status">
+              {isBusy
+                ?t('Verificando modelo...','Verifying model...')
+                :label(k)
+              }
+            </p>
+
+            {showProgress&&
+              <div>
+                <progress
+                  max="100"
+                  value={Math.max(0,Math.min(100,progress))}
+                />
+                <small>{Math.round(progress)}%</small>
+              </div>
+            }
+
+            {item.language&&
+              <label>
+                {t('Idioma OCR','OCR language')}
+
+                <select
+                  value={lang}
+                  disabled={!!busy}
+                  onChange={e=>setLang(e.target.value)}
+                  aria-label="OCR"
+                >
+                  <option value="spa">Español</option>
+                  <option value="eng">English</option>
+                  <option value="por">Português</option>
+                  <option value="fra">Français</option>
+                </select>
+              </label>
+            }
+
+            {inv.offline[k]&&
+              <p className="muted">
+                {t(
+                  'Disponible sin conexión.',
+                  'Available offline.'
+                )}
+              </p>
+            }
+
+            <div className="row">
+              <a className="btn" href={'#'+item.href}>
+                {t('Probar','Try')}
+              </a>
+
+              <button
+                disabled={
+                  !!busy||
+                  (!online&&!inv.disk[k])
+                }
+                onClick={()=>test(k)}
+              >
+                {isBusy
+                  ?<i className="spin"/>
+                  :<Download/>
+                }
+
+                {inv.disk[k]
+                  ?t('Verificar','Verify')
+                  :t('Descargar','Download')
+                }
+              </button>
+            </div>
+          </div>
+        )
+      })}
     </div>
-  )
+  </>
 }
 
 /* HISTORY */
