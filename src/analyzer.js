@@ -2,16 +2,12 @@
 import { YOLO } from '@ultralytics/yolo'
 
 import {
-  env,
   AutoProcessor,
   AutoModelForVision2Seq,
   load_image
 } from '@huggingface/transformers'
 
 import { translateText } from './lib'
-
-// Ejecutar ONNX WASM mediante Worker
-env.backends.onnx.wasm.proxy = true
 
 const YOLO_URL =
   'https://huggingface.co/unileon-robotics/YOLO26-ONNX/resolve/main/yolo26n.onnx'
