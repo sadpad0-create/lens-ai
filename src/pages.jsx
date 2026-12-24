@@ -12,6 +12,7 @@ import {
 
 import {
   classifyImage,
+  detectObjects,
   describeImage,
   closeAnalyzer
 } from './analyzer'
@@ -90,7 +91,7 @@ export function Home({tools,history}){
   </>
 }
 
-function Picker({url,setFile,imgRef}){
+function Picker({url,setFile,imgRef,overlay}){
   const {t,toast}=useApp()
 
   const pick=f=>{
@@ -116,7 +117,27 @@ function Picker({url,setFile,imgRef}){
       }}
     >
       {url
-        ?<img ref={imgRef} src={url} alt={t('Vista previa','Preview')}/>
+        ?<div style={{
+          position:'relative',
+          width:'100%',
+          aspectRatio:imgRef.current?.naturalWidth&&imgRef.current?.naturalHeight
+            ?`${imgRef.current.naturalWidth}/${imgRef.current.naturalHeight}`
+            :'auto'
+        }}>
+          <img
+            ref={imgRef}
+            src={url}
+            alt={t('Vista previa','Preview')}
+            style={{
+              display:'block',
+              width:'100%',
+              height:'auto',
+              maxHeight:'none',
+              objectFit:'contain'
+            }}
+          />
+          {overlay}
+        </div>
         :<>
           <Upload/>
           {t(
@@ -469,13 +490,14 @@ export function Scanner(){
   </>
 }
 
-/* IMAGE ANALYZER — MOBILECLIP + SMOLVLM */
+/* IMAGE ANALYZER — MOBILECLIP + YOLO + SMOLVLM */
 
 export function Analyzer(){
   const {t,cfg,save}=useApp()
 
   const [url,setFile,img]=useImage()
   const [identified,setIdentified]=useState(null)
+  const [objects,setObjects]=useState([])
   const [description,setDescription]=useState('')
   const [busy,setBusy]=useState(false)
   const [phase,setPhase]=useState('')
@@ -487,6 +509,7 @@ export function Analyzer(){
     run.current++
     setFile(f)
     setIdentified(null)
+    setObjects([])
     setDescription('')
     setBusy(false)
     setPhase('')
@@ -509,6 +532,7 @@ export function Analyzer(){
 
     setBusy(true)
     setIdentified(null)
+    setObjects([])
     setDescription('')
     setErr('')
 
@@ -539,6 +563,21 @@ export function Analyzer(){
       setIdentified(result)
 
       setPhase(t(
+        'Detectando objetos...',
+        'Detecting objects...'
+      ))
+
+      stage='YOLO (detección de objetos)'
+
+      const detections=await detectObjects(img.current)
+
+      if(id!==run.current)return
+
+      setObjects(
+        Array.isArray(detections)?detections:[]
+      )
+
+      setPhase(t(
         'Describiendo el entorno...',
         'Describing the surroundings...'
       ))
@@ -560,6 +599,11 @@ export function Analyzer(){
       const summary=[
         `IDENTIFICACIÓN: ${result.name}`,
         `CATEGORÍA: ${result.category}`,
+        `OBJETOS DETECTADOS: ${detections.length}`,
+        ...detections.map(
+          (item,index)=>
+            `${index+1}. ${item.name} (${Math.round(item.score*100)}%)`
+        ),
         '',
         'DESCRIPCIÓN DEL ENTORNO:',
         detail
@@ -583,11 +627,82 @@ export function Analyzer(){
     }
   }
 
+  const overlay=img.current?.naturalWidth&&img.current?.naturalHeight
+    ?(
+      <svg
+        viewBox={`0 0 ${img.current.naturalWidth} ${img.current.naturalHeight}`}
+        preserveAspectRatio="xMidYMid meet"
+        aria-label={t('Cuadros de detección','Detection boxes')}
+        style={{
+          position:'absolute',
+          inset:0,
+          width:'100%',
+          height:'100%',
+          pointerEvents:'none',
+          overflow:'visible'
+        }}
+      >
+        {objects.map((item,index)=>{
+          const x=Number(item.x1)
+          const y=Number(item.y1)
+          const width=Number(item.x2)-x
+          const height=Number(item.y2)-y
+
+          if(
+            !Number.isFinite(x)||
+            !Number.isFinite(y)||
+            !Number.isFinite(width)||
+            !Number.isFinite(height)||
+            width<=0||
+            height<=0
+          )return null
+
+          const label=`${item.name||'Objeto'} ${Math.round((Number(item.score)||0)*100)}%`
+
+          return (
+            <g key={index}>
+              <rect
+                x={x}
+                y={y}
+                width={width}
+                height={height}
+                fill="none"
+                stroke="#00e5a0"
+                strokeWidth={Math.max(2,img.current.naturalWidth/300)}
+              />
+              <rect
+                x={x}
+                y={Math.max(0,y-Math.max(24,img.current.naturalWidth/35))}
+                width={Math.min(
+                  width,
+                  Math.max(100,label.length*img.current.naturalWidth/100)
+                )}
+                height={Math.max(24,img.current.naturalWidth/35)}
+                fill="#00b982"
+                rx="4"
+              />
+              <text
+                x={x+5}
+                y={Math.max(17,y-Math.max(7,img.current.naturalWidth/100))}
+                fill="#001b13"
+                fontSize={Math.max(14,img.current.naturalWidth/55)}
+                fontWeight="bold"
+              >
+                {label}
+              </text>
+            </g>
+          )
+        })}
+      </svg>
+    )
+    :null
+
   return <>
     <Picker
       url={url}
       imgRef={img}
       setFile={change}
+      overlay={overlay}
     />
 
     <div className="row">
@@ -629,6 +744,20 @@ export function Analyzer(){
         <h2>{identified.name}</h2>
 
         <p>{identified.category}</p>
+      </section>
+    }
+
+    {objects.length>0&&
+      <section className="card">
+        <h3>
+          {t('Objetos detectados','Detected objects')}
+        </h3>
+
+        {objects.map((item,index)=>
+          <p key={index}>
+            {item.name||'Objeto'} — {Math.round((Number(item.score)||0)*100)}%
+          </p>
+        )}
       </section>
     }
 
