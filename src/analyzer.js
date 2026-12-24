@@ -12,19 +12,10 @@ import {
   env
 } from '@huggingface/transformers'
 
-import {YOLO} from '@ultralytics/yolo'
-import {translateText} from './lib'
-
-const YOLO_URL =
-  'https://huggingface.co/unileon-robotics/YOLO26-ONNX/resolve/main/yolo26n.onnx'
-
 const VLM_ID = 'HuggingFaceTB/SmolVLM-256M-Instruct'
 const MOBILE_MODEL = 'Xenova/mobileclip_s0'
 
-let detector = null
-let detectorPromise = null
 let descriptionPromise = null
-
 let classifier = null
 let classifierPromise = null
 let candidateEmbeddingsPromise = null
@@ -35,40 +26,8 @@ try {
   env.backends.onnx.wasm.numThreads = 1
 } catch {}
 
-// YOLO
-async function getDetector() {
-  if (detector) return detector
+// SMOLVLM: DESCRIPCIÓN DEL ENTORNO
 
-  if (!detectorPromise) {
-    detectorPromise = (async () => {
-      const model = await YOLO.load(YOLO_URL)
-
-      detector = model
-      return model
-    })().catch(error => {
-      detectorPromise = null
-      throw error
-    })
-  }
-
-  return detectorPromise
-}
-
-export async function detectObjects(image) {
-  const model = await getDetector()
-  const results = await model.predict(image)
-
-  return Array.from(results?.boxes || []).map(box => ({
-    name: box.name,
-    score: box.conf,
-    x1: box.x1,
-    y1: box.y1,
-    x2: box.x2,
-    y2: box.y2
-  }))
-}
-
-// SmolVLM para Image Analyzer
 async function getDescriptionModel(onProgress) {
   if (!descriptionPromise) {
     descriptionPromise = (async () => {
@@ -115,7 +74,8 @@ async function getDescriptionModel(onProgress) {
   return descriptionPromise
 }
 
-// MobileCLIP S0: modelos separados
+// MOBILECLIP: CLASIFICACIÓN
+
 async function getClassifier(onProgress) {
   if (classifier) return classifier
 
@@ -165,7 +125,8 @@ async function getClassifier(onProgress) {
   return classifierPromise
 }
 
-// Reducir tamaño de imagen para Image Analyzer
+// REDIMENSIONAR IMAGEN
+
 async function resizeForVision(image, maxSide = 320) {
   let bitmap = null
 
@@ -217,7 +178,8 @@ async function resizeForVision(image, maxSide = 320) {
   }
 }
 
-// Generación de texto para Image Analyzer
+// GENERACIÓN DE TEXTO
+
 async function generateImageText(
   image,
   instruction,
@@ -284,104 +246,115 @@ async function generateImageText(
   }
 }
 
-// Image Analyzer
+// IMAGE ANALYZER: DESCRIPCIÓN DEL ENTORNO
+
 export async function describeImage(image, onProgress) {
   const prompt = `
-Describe the main objects in this image.
-Explain their visible characteristics.
-Do not invent details.
+Describe the visible environment and surroundings in this photograph.
+
+Mention only details that can actually be seen:
+- Background and scenery.
+- Visible colors and lighting.
+- Nearby vegetation and surroundings.
+- General setting, such as indoors or outdoors.
+
+Do not invent objects, animals, buildings, vehicles or other details.
+Do not guess things that are not clearly visible.
+Use a short, natural description.
 `
 
   const text = await generateImageText(
     image,
     prompt,
     onProgress,
-    180,
-    false
+    120,
+    true
   )
 
   return text
 }
 
-// Opciones de identificación para MobileCLIP
+// OPCIONES DE IDENTIFICACIÓN
+
 const CANDIDATES = [
   // Plantas
-  {label: 'a potato plant', name: 'Papa', category: 'Planta'},
-  {label: 'a quinoa plant', name: 'Quinua', category: 'Planta'},
-  {label: 'a corn plant', name: 'Maíz', category: 'Planta'},
-  {label: 'a cacao tree', name: 'Cacao', category: 'Planta'},
-  {label: 'a coffee plant', name: 'Café', category: 'Planta'},
-  {label: 'a banana plant', name: 'Plátano', category: 'Planta'},
-  {label: 'an avocado tree', name: 'Palta', category: 'Planta'},
-  {label: 'a tomato plant', name: 'Tomate', category: 'Planta'},
-  {label: 'an orchid', name: 'Orquídea', category: 'Planta'},
-  {label: 'a cactus', name: 'Cactus', category: 'Planta'},
-  {label: 'a fern', name: 'Helecho', category: 'Planta'},
-  {label: 'a sunflower', name: 'Girasol', category: 'Planta'},
-  {label: 'a rose', name: 'Rosa', category: 'Planta'},
-  {label: 'an eucalyptus tree', name: 'Eucalipto', category: 'Planta'},
-  {label: 'a pine tree', name: 'Pino', category: 'Planta'},
+  {label:'a potato plant',name:'Papa',category:'Planta'},
+  {label:'a quinoa plant',name:'Quinua',category:'Planta'},
+  {label:'a corn plant',name:'Maíz',category:'Planta'},
+  {label:'a cacao tree',name:'Cacao',category:'Planta'},
+  {label:'a coffee plant',name:'Café',category:'Planta'},
+  {label:'a banana plant',name:'Plátano',category:'Planta'},
+  {label:'an avocado tree',name:'Palta',category:'Planta'},
+  {label:'a tomato plant',name:'Tomate',category:'Planta'},
+  {label:'an orchid',name:'Orquídea',category:'Planta'},
+  {label:'a cactus',name:'Cactus',category:'Planta'},
+  {label:'a fern',name:'Helecho',category:'Planta'},
+  {label:'a sunflower',name:'Girasol',category:'Planta'},
+  {label:'a rose',name:'Rosa',category:'Planta'},
+  {label:'an eucalyptus tree',name:'Eucalipto',category:'Planta'},
+  {label:'a pine tree',name:'Pino',category:'Planta'},
 
   // Animales
-  {label: 'a domestic cat', name: 'Gato', category: 'Animal'},
-  {label: 'a domestic dog', name: 'Perro', category: 'Animal'},
-  {label: 'a cow', name: 'Vaca', category: 'Animal'},
-  {label: 'a horse', name: 'Caballo', category: 'Animal'},
-  {label: 'a sheep', name: 'Oveja', category: 'Animal'},
-  {label: 'a goat', name: 'Cabra', category: 'Animal'},
-  {label: 'a rabbit', name: 'Conejo', category: 'Animal'},
-  {label: 'a chicken', name: 'Gallina', category: 'Animal'},
-  {label: 'a fish', name: 'Pez', category: 'Animal'},
-  {label: 'a frog', name: 'Rana', category: 'Animal'},
-  {label: 'a snake', name: 'Serpiente', category: 'Animal'},
-  {label: 'a turtle', name: 'Tortuga', category: 'Animal'},
-  {label: 'a llama', name: 'Llama', category: 'Animal'},
-  {label: 'an alpaca', name: 'Alpaca', category: 'Animal'},
-  {label: 'a vicuna', name: 'Vicuña', category: 'Animal'},
-  {label: 'an Andean condor', name: 'Cóndor andino', category: 'Animal'},
-  {label: 'a spectacled bear', name: 'Oso de anteojos', category: 'Animal'},
-  {label: 'a jaguar', name: 'Jaguar', category: 'Animal'},
-  {label: 'a capybara', name: 'Ronsoco', category: 'Animal'},
-  {label: 'a toucan', name: 'Tucán', category: 'Animal'},
-  {label: 'a pink river dolphin', name: 'Delfín rosado', category: 'Animal'},
+  {label:'a domestic cat',name:'Gato',category:'Animal'},
+  {label:'a domestic dog',name:'Perro',category:'Animal'},
+  {label:'a cow',name:'Vaca',category:'Animal'},
+  {label:'a horse',name:'Caballo',category:'Animal'},
+  {label:'a sheep',name:'Oveja',category:'Animal'},
+  {label:'a goat',name:'Cabra',category:'Animal'},
+  {label:'a rabbit',name:'Conejo',category:'Animal'},
+  {label:'a chicken',name:'Gallina',category:'Animal'},
+  {label:'a fish',name:'Pez',category:'Animal'},
+  {label:'a frog',name:'Rana',category:'Animal'},
+  {label:'a snake',name:'Serpiente',category:'Animal'},
+  {label:'a turtle',name:'Tortuga',category:'Animal'},
+  {label:'a llama',name:'Llama',category:'Animal'},
+  {label:'an alpaca',name:'Alpaca',category:'Animal'},
+  {label:'a vicuna',name:'Vicuña',category:'Animal'},
+  {label:'an Andean condor',name:'Cóndor andino',category:'Animal'},
+  {label:'a spectacled bear',name:'Oso de anteojos',category:'Animal'},
+  {label:'a jaguar',name:'Jaguar',category:'Animal'},
+  {label:'a capybara',name:'Ronsoco',category:'Animal'},
+  {label:'a toucan',name:'Tucán',category:'Animal'},
+  {label:'a pink river dolphin',name:'Delfín rosado',category:'Animal'},
 
   // Insectos
-  {label: 'a butterfly', name: 'Mariposa', category: 'Insecto'},
-  {label: 'a bee', name: 'Abeja', category: 'Insecto'},
-  {label: 'an ant', name: 'Hormiga', category: 'Insecto'},
-  {label: 'a dragonfly', name: 'Libélula', category: 'Insecto'},
-  {label: 'a ladybug', name: 'Mariquita', category: 'Insecto'},
-  {label: 'a grasshopper', name: 'Saltamontes', category: 'Insecto'},
-  {label: 'a mosquito', name: 'Mosquito', category: 'Insecto'},
-  {label: 'a beetle', name: 'Escarabajo', category: 'Insecto'},
-  {label: 'a moth', name: 'Polilla', category: 'Insecto'},
-  {label: 'a praying mantis', name: 'Mantis', category: 'Insecto'},
-  {label: 'a wasp', name: 'Avispa', category: 'Insecto'},
-  {label: 'a cricket', name: 'Grillo', category: 'Insecto'},
+  {label:'a butterfly',name:'Mariposa',category:'Insecto'},
+  {label:'a bee',name:'Abeja',category:'Insecto'},
+  {label:'an ant',name:'Hormiga',category:'Insecto'},
+  {label:'a dragonfly',name:'Libélula',category:'Insecto'},
+  {label:'a ladybug',name:'Mariquita',category:'Insecto'},
+  {label:'a grasshopper',name:'Saltamontes',category:'Insecto'},
+  {label:'a mosquito',name:'Mosquito',category:'Insecto'},
+  {label:'a beetle',name:'Escarabajo',category:'Insecto'},
+  {label:'a moth',name:'Polilla',category:'Insecto'},
+  {label:'a praying mantis',name:'Mantis',category:'Insecto'},
+  {label:'a wasp',name:'Avispa',category:'Insecto'},
+  {label:'a cricket',name:'Grillo',category:'Insecto'},
 
   // Objetos
-  {label: 'a smartphone', name: 'Teléfono', category: 'Objeto'},
-  {label: 'a computer', name: 'Computadora', category: 'Objeto'},
-  {label: 'a book', name: 'Libro', category: 'Objeto'},
-  {label: 'a chair', name: 'Silla', category: 'Objeto'},
-  {label: 'a bottle', name: 'Botella', category: 'Objeto'},
-  {label: 'a cup', name: 'Taza', category: 'Objeto'},
-  {label: 'a car', name: 'Automóvil', category: 'Objeto'},
-  {label: 'a bicycle', name: 'Bicicleta', category: 'Objeto'},
-  {label: 'a backpack', name: 'Mochila', category: 'Objeto'},
-  {label: 'a shoe', name: 'Zapato', category: 'Objeto'},
-  {label: 'a table', name: 'Mesa', category: 'Objeto'},
-  {label: 'a camera', name: 'Cámara', category: 'Objeto'},
-  {label: 'a television', name: 'Televisor', category: 'Objeto'},
-  {label: 'a clock', name: 'Reloj', category: 'Objeto'},
-  {label: 'a key', name: 'Llave', category: 'Objeto'}
+  {label:'a smartphone',name:'Teléfono',category:'Objeto'},
+  {label:'a computer',name:'Computadora',category:'Objeto'},
+  {label:'a book',name:'Libro',category:'Objeto'},
+  {label:'a chair',name:'Silla',category:'Objeto'},
+  {label:'a bottle',name:'Botella',category:'Objeto'},
+  {label:'a cup',name:'Taza',category:'Objeto'},
+  {label:'a car',name:'Automóvil',category:'Objeto'},
+  {label:'a bicycle',name:'Bicicleta',category:'Objeto'},
+  {label:'a backpack',name:'Mochila',category:'Objeto'},
+  {label:'a shoe',name:'Zapato',category:'Objeto'},
+  {label:'a table',name:'Mesa',category:'Objeto'},
+  {label:'a camera',name:'Cámara',category:'Objeto'},
+  {label:'a television',name:'Televisor',category:'Objeto'},
+  {label:'a clock',name:'Reloj',category:'Objeto'},
+  {label:'a key',name:'Llave',category:'Objeto'}
 ]
 
 const CANDIDATE_MAP = new Map(
-  CANDIDATES.map(item => [item.label, item])
+  CANDIDATES.map(item => [item.label,item])
 )
 
-// Preparar los textos una sola vez
+// PREPARAR LOS TEXTOS UNA SOLA VEZ
+
 async function getCandidateEmbeddings(models) {
   if (!candidateEmbeddingsPromise) {
     candidateEmbeddingsPromise = (async () => {
@@ -409,11 +382,12 @@ async function getCandidateEmbeddings(models) {
   return candidateEmbeddingsPromise
 }
 
-// Vision AI
+// CLASIFICADOR COMPARTIDO CON VISION AI
+
 export async function identifyImage(image, onProgress) {
   const models = await getClassifier(onProgress)
 
-  onProgress?.({status: 'generating'})
+  onProgress?.({status:'generating'})
 
   const candidateEmbeddings =
     await getCandidateEmbeddings(models)
@@ -437,16 +411,16 @@ export async function identifyImage(image, onProgress) {
 
   const probabilities = softmax(
     candidateEmbeddings.map(vector =>
-      100 * dot(imageVector, vector)
+      100 * dot(imageVector,vector)
     )
   )
 
   const predictions = probabilities
-    .map((score, index) => ({
-      label: CANDIDATES[index].label,
+    .map((score,index)=>({
+      label:CANDIDATES[index].label,
       score
     }))
-    .sort((a, b) => b.score - a.score)
+    .sort((a,b)=>b.score-a.score)
 
   if (!predictions.length) {
     throw new Error(
@@ -458,7 +432,7 @@ export async function identifyImage(image, onProgress) {
 
   if (
     !best ||
-    typeof best.label !== 'string' ||
+    typeof best.label!=='string' ||
     !Number.isFinite(best.score)
   ) {
     throw new Error(
@@ -475,38 +449,48 @@ export async function identifyImage(image, onProgress) {
   }
 
   const alternatives = predictions
-    .slice(1, 4)
-    .map(item => CANDIDATE_MAP.get(item.label)?.name)
+    .slice(1,4)
+    .map(item=>CANDIDATE_MAP.get(item.label)?.name)
     .filter(Boolean)
     .join(', ')
 
-  onProgress?.({status: 'done'})
+  onProgress?.({status:'done'})
 
   return {
-    category: identified.category,
-    name: identified.name,
-    scientificName: UNKNOWN,
-    family: UNKNOWN,
-    type: UNKNOWN,
-    brand: UNKNOWN,
-    model: UNKNOWN,
-    originHabitat: UNKNOWN,
-    material: UNKNOWN,
-    function: UNKNOWN,
-    diet: UNKNOWN,
-    behavior: UNKNOWN,
+    category:identified.category,
+    name:identified.name,
+    scientificName:UNKNOWN,
+    family:UNKNOWN,
+    type:UNKNOWN,
+    brand:UNKNOWN,
+    model:UNKNOWN,
+    originHabitat:UNKNOWN,
+    material:UNKNOWN,
+    function:UNKNOWN,
+    diet:UNKNOWN,
+    behavior:UNKNOWN,
     characteristics:
-      `Puntuación relativa: ${Math.round(best.score * 100)}%.`,
-    care: UNKNOWN,
-    description: alternatives
-      ? `Otras posibilidades: ${alternatives}.`
-      : UNKNOWN
+      `Puntuación relativa: ${Math.round(best.score*100)}%.`,
+    care:UNKNOWN,
+    description:alternatives
+      ?`Otras posibilidades: ${alternatives}.`
+      :UNKNOWN
   }
 }
 
+// CLASIFICADOR PARA IMAGE ANALYZER
+
+export async function classifyImage(image,onProgress) {
+  return identifyImage(image,onProgress)
+}
+
+// COMPATIBILIDAD CON EL RESTO DE LA APLICACIÓN
+
+export function detectObjects() {
+  return Promise.resolve([])
+}
+
 export function closeAnalyzer() {
-  if (detector) {
-    detector = null
-    detectorPromise = null
-  }
+  // No se necesita cerrar YOLO.
+  // Los modelos compartidos se conservan en memoria.
 }
