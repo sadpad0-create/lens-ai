@@ -2,12 +2,16 @@
 import { YOLO } from '@ultralytics/yolo'
 
 import {
+  env,
   AutoProcessor,
   AutoModelForVision2Seq,
   load_image
 } from '@huggingface/transformers'
 
 import { translateText } from './lib'
+
+// Ejecutar ONNX WASM mediante Worker
+env.backends.onnx.wasm.proxy = true
 
 const YOLO_URL =
   'https://huggingface.co/unileon-robotics/YOLO26-ONNX/resolve/main/yolo26n.onnx'
@@ -65,7 +69,9 @@ async function getDescriptionModel(onProgress) {
     descriptionPromise = (async () => {
       const processor = await AutoProcessor.from_pretrained(
         VLM_ID,
-        { progress_callback: onProgress }
+        {
+          progress_callback: onProgress
+        }
       )
 
       const model = await AutoModelForVision2Seq.from_pretrained(
@@ -127,13 +133,17 @@ export async function describeImage(image, onProgress) {
 
     const prompt = instance.processor.apply_chat_template(
       messages,
-      { add_generation_prompt: true }
+      {
+        add_generation_prompt: true
+      }
     )
 
     const inputs = await instance.processor(
       prompt,
       [loadedImage],
-      { do_image_splitting: false }
+      {
+        do_image_splitting: false
+      }
     )
 
     stage = 'Generando descripción'
@@ -148,7 +158,9 @@ export async function describeImage(image, onProgress) {
         null,
         [inputs.input_ids.dims.at(-1), null]
       ),
-      { skip_special_tokens: true }
+      {
+        skip_special_tokens: true
+      }
     )
 
     english = String(decoded?.[0] || '').trim()
