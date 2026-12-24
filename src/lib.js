@@ -1,4 +1,3 @@
-// lib.js
 
 import {createContext,useContext} from 'react'
 
@@ -21,12 +20,10 @@ const open=()=>{
 
     r.onsuccess=()=>{
       const d=r.result
-
       d.onversionchange=()=>{
         d.close()
         dbPromise=null
       }
-
       ok(d)
     }
 
@@ -110,7 +107,6 @@ export const setStatus=(k,p)=>{
   ))return
 
   status[k]=next
-
   const snapshot={...status}
   subs.forEach(f=>f(snapshot))
 }
@@ -261,11 +257,9 @@ async function modelBytes(url){
 
   if(!r){
     setStatus(url===MP.objects?'objects':'gestures',{phase:'downloading'})
-
     r=await fetch(url)
 
     if(!r.ok)throw new Error('HTTP '+r.status)
-
     if(c)await c.put(url,r.clone()).catch(()=>{})
   }
 
@@ -305,7 +299,6 @@ export async function loadTask(kind,runningMode='VIDEO'){
     }
 
     const task=await make('GPU').catch(()=>make('CPU'))
-
     mem(kind,1)
 
     let closed=false
@@ -316,7 +309,6 @@ export async function loadTask(kind,runningMode='VIDEO'){
       close:()=>{
         if(closed)return
         closed=true
-
         try{
           task.close()
         }finally{
@@ -359,23 +351,17 @@ export async function loadClassifier(quality,onProgress){
             setStatus(id,{phase:'downloading'})
           }
 
-          if(info.status==='progress_total'){
-            const progress=Math.round(info.progress||0)
-
+          if(typeof info.progress==='number'){
+            const progress=Math.round(info.progress)
             setStatus(id,{
               phase:progress>=100?'loading':'downloading',
               progress
             })
-
             onProgress?.(progress)
           }
 
           if(info.status==='ready'){
-            setStatus(id,{
-              phase:'loading',
-              progress:100
-            })
-
+            setStatus(id,{phase:'loading',progress:100})
             onProgress?.(100)
           }
         }
@@ -383,7 +369,6 @@ export async function loadClassifier(quality,onProgress){
     )
 
     mem(id,1)
-
     let closed=false
 
     return {
@@ -392,12 +377,7 @@ export async function loadClassifier(quality,onProgress){
 
         try{
           const out=await p(url,{top_k:5})
-
-          setStatus(id,{
-            ok:true,
-            error:false
-          })
-
+          setStatus(id,{ok:true,error:false})
           return out
         }catch(e){
           setStatus(id,{error:true})
@@ -408,7 +388,6 @@ export async function loadClassifier(quality,onProgress){
       close:async()=>{
         if(closed)return
         closed=true
-
         try{
           await p.dispose()
         }finally{
@@ -417,16 +396,12 @@ export async function loadClassifier(quality,onProgress){
       }
     }
   }catch(e){
-    setStatus(id,{
-      phase:null,
-      error:true
-    })
-
+    setStatus(id,{phase:null,error:true})
     throw e
   }
 }
 
-/* OCR: limpieza que conserva fechas, horas y números */
+/* OCR */
 
 function cleanOcrText(value){
   return String(value||'')
@@ -447,8 +422,6 @@ function cleanOcrText(value){
 
       if(!letters&&!numbers)return false
       if(symbols>letters+numbers+2)return false
-
-      // No eliminar fechas, horas, números ni palabras cortas.
       return true
     })
     .join('\n')
@@ -465,20 +438,15 @@ function lineQuality(line){
 
   if(!letters&&!digits)return false
   if(symbols>letters+digits+2)return false
-
-  // No descartar líneas por confianza o palabras poco comunes.
   return true
 }
 
 function extractMainText(data){
   const lines=data?.lines||[]
 
-  if(!lines.length){
-    return cleanOcrText(data?.text)
-  }
+  if(!lines.length)return cleanOcrText(data?.text)
 
   const selected=lines.filter(line=>lineQuality(line))
-
   const result=selected
     .map(line=>String(line.text||'').trim())
     .join('\n')
@@ -508,10 +476,7 @@ async function prepareOcrImage(src){
   canvas.width=Math.max(1,Math.round(originalWidth*scale))
   canvas.height=Math.max(1,Math.round(originalHeight*scale))
 
-  const ctx=canvas.getContext('2d',{
-    willReadFrequently:true
-  })
-
+  const ctx=canvas.getContext('2d',{willReadFrequently:true})
   ctx.drawImage(image,0,0,canvas.width,canvas.height)
 
   const frame=ctx.getImageData(0,0,canvas.width,canvas.height)
@@ -523,10 +488,7 @@ async function prepareOcrImage(src){
       pixels[i+1]*.587+
       pixels[i+2]*.114
 
-    const value=Math.max(
-      0,
-      Math.min(255,(gray-128)*1.22+128)
-    )
+    const value=Math.max(0,Math.min(255,(gray-128)*1.22+128))
 
     pixels[i]=value
     pixels[i+1]=value
@@ -576,7 +538,6 @@ export async function loadOcr(lang,onPct){
     }catch{}
 
     mem(id,1)
-
     let closed=false
 
     async function recognizeBest(src){
@@ -625,30 +586,19 @@ export async function loadOcr(lang,onPct){
     return {
       read:async src=>{
         const result=await recognizeBest(src)
-
-        setStatus(id,{
-          ok:true,
-          error:false
-        })
-
+        setStatus(id,{ok:true,error:false})
         return result.text
       },
 
       readDetailed:async src=>{
         const result=await recognizeBest(src)
-
-        setStatus(id,{
-          ok:true,
-          error:false
-        })
-
+        setStatus(id,{ok:true,error:false})
         return result
       },
 
       close:async()=>{
         if(closed)return
         closed=true
-
         try{
           await w.terminate()
         }finally{
@@ -656,18 +606,13 @@ export async function loadOcr(lang,onPct){
         }
       }
     }
-
   }catch(e){
-    setStatus(id,{
-      phase:null,
-      error:true
-    })
-
+    setStatus(id,{phase:null,error:true})
     throw e
   }
 }
 
-/* Detección de idioma español e inglés */
+/* DETECCIÓN DE IDIOMA */
 
 const LANGUAGE_WORDS={
   spa:new Set((
@@ -700,14 +645,11 @@ const LANGUAGE_WORDS={
 }
 
 export function detectLanguage(text){
-  const value=String(text||'')
-    .toLowerCase()
-    .normalize('NFC')
-
+  const value=String(text||'').toLowerCase().normalize('NFC')
   const words=value.match(/\p{L}+/gu)||[]
 
   if(!words.length){
-    return {language:'spa',confidence:0}
+    return {language:'und',confidence:0}
   }
 
   const scores={spa:0,eng:0,por:0,fra:0}
@@ -720,12 +662,10 @@ export function detectLanguage(text){
     }
   }
 
-  // Caracteres propios de algunos idiomas.
   if(/[áéíóúñ¿¡]/i.test(value))scores.spa+=3
   if(/[ãõ]/i.test(value))scores.por+=3
   if(/[àâçèêëîïôùûüÿœ]/i.test(value))scores.fra+=3
 
-  // Palabras distintivas para textos breves.
   if(/\b(hola|buenos|buenas|gracias|documento|página|fecha|estoy|tengo|puedo)\b/i.test(value)){
     scores.spa+=3
   }
@@ -742,68 +682,82 @@ export function detectLanguage(text){
     scores.fra+=3
   }
 
-  const ranked=Object.entries(scores)
-    .sort((a,b)=>b[1]-a[1])
-
+  const ranked=Object.entries(scores).sort((a,b)=>b[1]-a[1])
   const [language,score]=ranked[0]
   const second=ranked[1][1]
   const total=Object.values(scores).reduce((a,b)=>a+b,0)
 
   if(score===0){
-    return {language:'spa',confidence:0.15}
+    return {language:'und',confidence:0}
   }
 
   const confidence=score===second
     ?0.35
     :Math.min(.99,(score-second+1)/(score+2))
 
-  // Si hay muy pocas pistas, no fingir certeza.
   return {
     language,
     confidence:Math.min(confidence,total<2?.45:confidence)
   }
 }
 
-/* Traducción sin conexión: español e inglés */
+/* TRADUCCIÓN ESPAÑOL ↔ INGLÉS */
 
 let translator=null
 let translatorModel=''
 let translatorLoading=null
 
-async function closeTranslator(){
-  if(translator){
-    const old=translator
-    translator=null
-    translatorModel=''
+const TRANSLATION_TIMEOUT=180000
+const INFERENCE_TIMEOUT=60000
 
-    try{
-      await old.dispose()
-    }catch{}
-  }
+function withTimeout(promise,ms,message){
+  let timer
+
+  return Promise.race([
+    promise,
+    new Promise((_,reject)=>{
+      timer=setTimeout(()=>reject(new Error(message)),ms)
+    })
+  ]).finally(()=>clearTimeout(timer))
+}
+
+async function closeTranslator(){
+  if(!translator)return
+
+  const old=translator
+  translator=null
+  translatorModel=''
+
+  try{
+    await old.dispose()
+  }catch{}
 }
 
 async function loadTranslator(source,target,onProgress){
   const key=source+'-'+target
   const model=TRANSLATION_MODELS[key]
 
-  if(!model){
-    throw new Error('Translation pair not supported')
-  }
+  if(!model)throw new Error('Translation pair not supported')
 
   if(translator&&translatorModel===model){
     return translator
   }
 
   if(translatorLoading){
-    await translatorLoading
+    await withTimeout(
+      translatorLoading,
+      TRANSLATION_TIMEOUT,
+      'La carga del traductor está tardando demasiado.'
+    )
 
     if(translator&&translatorModel===model){
       return translator
     }
   }
 
-  translatorLoading=(async()=>{
+  const loading=(async()=>{
     await closeTranslator()
+    onProgress?.(2)
 
     const {pipeline,env}=await import('@huggingface/transformers')
 
@@ -816,9 +770,12 @@ async function loadTranslator(source,target,onProgress){
       model,
       {
         dtype:'q8',
+
         progress_callback:info=>{
-          if(info.status==='progress_total'){
-            onProgress?.(Math.round(info.progress||0))
+          if(typeof info.progress==='number'){
+            onProgress?.(
+              Math.min(95,Math.max(2,Math.round(info.progress)))
+            )
           }
 
           if(info.status==='ready'){
@@ -830,14 +787,25 @@ async function loadTranslator(source,target,onProgress){
 
     translator=instance
     translatorModel=model
-
     return instance
   })()
 
+  translatorLoading=loading
+
   try{
-    return await translatorLoading
+    return await withTimeout(
+      loading,
+      TRANSLATION_TIMEOUT,
+      'La descarga del traductor tardó demasiado. Comprueba tu conexión e inténtalo otra vez.'
+    )
   }finally{
-    translatorLoading=null
+    if(translatorLoading===loading){
+      loading.finally(()=>{
+        if(translatorLoading===loading){
+          translatorLoading=null
+        }
+      }).catch(()=>{})
+    }
   }
 }
 
@@ -848,8 +816,53 @@ function isDateOrTime(value){
     /^\d{1,4}[\/.-]\d{1,2}[\/.-]\d{1,4}$/.test(text)||
     /^\d{1,2}:\d{2}(:\d{2})?$/.test(text)||
     /^\d{1,2}[\/.-]\d{1,2}[\/.-]\d{2,4}\s+\d{1,2}:\d{2}$/.test(text)||
-    /^\d{4}$/.test(text)
+    /^\d{4}$/.test(text)||
+    /^\d+$/.test(text)
   )
+}
+
+function splitTranslationText(text,max=350){
+  const chunks=[]
+  let current=''
+
+  const sentences=text.match(/[^.!?]+[.!?]?/g)||[text]
+
+  for(const sentence of sentences){
+    const part=sentence.trim()
+    if(!part)continue
+
+    if((current+' '+part).trim().length<=max){
+      current=(current+' '+part).trim()
+      continue
+    }
+
+    if(current){
+      chunks.push(current)
+      current=''
+    }
+
+    if(part.length<=max){
+      current=part
+      continue
+    }
+
+    const words=part.split(/\s+/)
+    let block=''
+
+    for(const word of words){
+      if((block+' '+word).trim().length>max){
+        if(block)chunks.push(block)
+        block=word
+      }else{
+        block=(block+' '+word).trim()
+      }
+    }
+
+    current=block
+  }
+
+  if(current)chunks.push(current)
+  return chunks
 }
 
 export async function translateText(text,source,target,onProgress){
@@ -864,41 +877,70 @@ export async function translateText(text,source,target,onProgress){
     throw new Error('Translation language not supported')
   }
 
-  const instance=await loadTranslator(source,target,onProgress)
+  onProgress?.(0)
+
+  const instance=await loadTranslator(
+    source,
+    target,
+    onProgress
+  )
 
   const paragraphs=input.split('\n')
-  const translated=[]
+  const output=[]
+  let totalChunks=0
+
+  for(const paragraph of paragraphs){
+    if(paragraph.trim()&&!isDateOrTime(paragraph)){
+      totalChunks+=splitTranslationText(paragraph).length
+    }
+  }
+
+  let completed=0
 
   for(const paragraph of paragraphs){
     const part=paragraph.trim()
 
     if(!part){
-      translated.push('')
+      output.push('')
       continue
     }
 
-    // No enviar fechas y horas aisladas al traductor.
     if(isDateOrTime(part)){
-      translated.push(part)
+      output.push(part)
       continue
     }
 
-    const result=await instance(part,{
-      max_new_tokens:256
-    })
+    const chunks=splitTranslationText(part)
+    const translated=[]
 
-    const output=Array.isArray(result)
-      ?result[0]?.translation_text
-      :result?.translation_text
+    for(const chunk of chunks){
+      const result=await withTimeout(
+        instance(chunk,{max_new_tokens:180}),
+        INFERENCE_TIMEOUT,
+        'La traducción tardó demasiado.'
+      )
 
-    translated.push(
-      typeof output==='string'&&output.trim()
-        ?output.trim()
-        :part
-    )
+      const value=Array.isArray(result)
+        ?result[0]?.translation_text
+        :result?.translation_text
+
+      if(typeof value!=='string'||!value.trim()){
+        throw new Error('No se recibió una traducción válida.')
+      }
+
+      translated.push(value.trim())
+      completed++
+
+      onProgress?.(
+        Math.min(99,Math.round(completed/Math.max(1,totalChunks)*100))
+      )
+    }
+
+    output.push(translated.join(' '))
   }
 
-  return translated.join('\n').trim()
+  onProgress?.(100)
+  return output.join('\n').trim()
 }
 
 export async function verify(id){
@@ -936,10 +978,7 @@ export async function verify(id){
       ](c,performance.now())
     }
 
-    setStatus(id,{
-      ok:true,
-      error:false
-    })
+    setStatus(id,{ok:true,error:false})
   }catch(e){
     setStatus(id,{error:true})
     throw e
