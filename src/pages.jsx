@@ -490,7 +490,7 @@ export function Scanner(){
   </>
 }
 
-/* IMAGE ANALYZER — MOBILECLIP + YOLO + SMOLVLM */
+/* IMAGE ANALYZER — YOLO + MOBILECLIP + SMOLVLM */
 
 export function Analyzer(){
   const {t,cfg,save}=useApp()
@@ -528,7 +528,7 @@ export function Analyzer(){
     if(!img.current||busy)return
 
     const id=++run.current
-    let stage='MobileCLIP (identificación)'
+    let stage='YOLO (detección de objetos)'
 
     setBusy(true)
     setIdentified(null)
@@ -543,9 +543,37 @@ export function Analyzer(){
 
       if(id!==run.current)return
 
+      /* 1. YOLO: DETECCIÓN DE OBJETOS */
+
       setPhase(t(
-        'Identificando objeto principal...',
-        'Identifying main object...'
+        'Detectando objetos con YOLO...',
+        'Detecting objects with YOLO...'
+      ))
+
+      stage='YOLO (detección de objetos)'
+
+      const detections=await detectObjects(img.current)
+
+      if(id!==run.current)return
+
+      const detected=Array.isArray(detections)
+        ?detections
+        :[]
+
+      setObjects(detected)
+
+      /* Permite mostrar los cuadros antes de cargar los otros modelos. */
+      await new Promise(resolve=>
+        requestAnimationFrame(()=>resolve())
+      )
+
+      if(id!==run.current)return
+
+      /* 2. MOBILECLIP: IDENTIFICACIÓN PRINCIPAL */
+
+      setPhase(t(
+        'Identificando el objeto principal...',
+        'Identifying the main object...'
       ))
 
       stage='MobileCLIP (identificación)'
@@ -562,20 +590,7 @@ export function Analyzer(){
 
       setIdentified(result)
 
-      setPhase(t(
-        'Detectando objetos...',
-        'Detecting objects...'
-      ))
-
-      stage='YOLO (detección de objetos)'
-
-      const detections=await detectObjects(img.current)
-
-      if(id!==run.current)return
-
-      setObjects(
-        Array.isArray(detections)?detections:[]
-      )
+      /* 3. SMOLVLM: DESCRIPCIÓN DEL ENTORNO */
 
       setPhase(t(
         'Describiendo el entorno...',
@@ -599,8 +614,8 @@ export function Analyzer(){
       const summary=[
         `IDENTIFICACIÓN: ${result.name}`,
         `CATEGORÍA: ${result.category}`,
-        `OBJETOS DETECTADOS: ${detections.length}`,
-        ...detections.map(
+        `OBJETOS DETECTADOS: ${detected.length}`,
+        ...detected.map(
           (item,index)=>
             `${index+1}. ${item.name} (${Math.round(item.score*100)}%)`
         ),
@@ -659,6 +674,11 @@ export function Analyzer(){
 
           const label=`${item.name||'Objeto'} ${Math.round((Number(item.score)||0)*100)}%`
 
+          const labelHeight=Math.max(
+            24,
+            img.current.naturalWidth/35
+          )
+
           return (
             <g key={index}>
               <rect
@@ -667,25 +687,36 @@ export function Analyzer(){
                 width={width}
                 height={height}
                 fill="none"
-                stroke="#00e5a0"
-                strokeWidth={Math.max(2,img.current.naturalWidth/300)}
+                stroke="#36d9ff"
+                strokeWidth={Math.max(
+                  2,
+                  img.current.naturalWidth/300
+                )}
               />
+
               <rect
                 x={x}
-                y={Math.max(0,y-Math.max(24,img.current.naturalWidth/35))}
+                y={Math.max(0,y-labelHeight)}
                 width={Math.min(
                   width,
                   Math.max(100,label.length*img.current.naturalWidth/100)
                 )}
-                height={Math.max(24,img.current.naturalWidth/35)}
-                fill="#00b982"
+                height={labelHeight}
+                fill="#36d9ff"
                 rx="4"
               />
+
               <text
                 x={x+5}
-                y={Math.max(17,y-Math.max(7,img.current.naturalWidth/100))}
-                fill="#001b13"
-                fontSize={Math.max(14,img.current.naturalWidth/55)}
+                y={Math.max(
+                  17,
+                  y-Math.max(7,img.current.naturalWidth/100)
+                )}
+                fill="#00303d"
+                fontSize={Math.max(
+                  14,
+                  img.current.naturalWidth/55
+                )}
                 fontWeight="bold"
               >
                 {label}
