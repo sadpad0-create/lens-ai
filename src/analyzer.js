@@ -1,6 +1,5 @@
 
 import { YOLO } from '@ultralytics/yolo'
-
 import {
   AutoProcessor,
   AutoModelForVision2Seq,
@@ -14,15 +13,27 @@ const YOLO_URL =
 
 const VLM_ID = 'HuggingFaceTB/SmolVLM-256M-Instruct'
 
+let detector = null
 let detectorPromise = null
 let descriptionPromise = null
 
-async function getDetector() {
-  if (!detectorPromise) {
-    detectorPromise = YOLO.load(YOLO_URL, {
-      device: 'cpu'
-    }).catch(error => {
-      detectorPromise = null
+async function getDetector(){
+  if(detector)return detector
+
+  if(!detectorPromise){
+    detectorPromise=(async()=>{
+      const model=await YOLO.from_pretrained(
+        'unileon-robotics/YOLO26-ONNX',
+        {
+          modelPath:YOLO_URL,
+          task:'detect'
+        }
+      )
+
+      detector=model
+      return model
+    })().catch(error=>{
+      detectorPromise=null
       throw error
     })
   }
@@ -30,62 +41,30 @@ async function getDetector() {
   return detectorPromise
 }
 
-export async function detectObjects(image) {
-  if (!image) {
-    throw new Error('No se recibió ninguna imagen.')
-  }
-
-  const model = await getDetector()
-  const result = await model.predict(image)
-  const boxes = result?.boxes || []
-
-  return boxes
-    .map(box => ({
-      name: box.name || 'Objeto',
-      score: Number(box.conf || 0),
-      x1: Number(box.x1),
-      y1: Number(box.y1),
-      x2: Number(box.x2),
-      y2: Number(box.y2)
-    }))
-    .filter(item =>
-      item.name &&
-      item.score > 0 &&
-      [
-        item.x1,
-        item.y1,
-        item.x2,
-        item.y2
-      ].every(Number.isFinite)
-    )
-}
-
-async function getDescriptionModel(onProgress) {
-  if (!descriptionPromise) {
-    descriptionPromise = (async () => {
-      const processor = await AutoProcessor.from_pretrained(
+async function getDescriptionModel(onProgress){
+  if(!descriptionPromise){
+    descriptionPromise=(async()=>{
+      const processor=await AutoProcessor.from_pretrained(
         VLM_ID,
-        {
-          progress_callback: onProgress
-        }
+        {progress_callback:onProgress}
       )
 
-      const model = await AutoModelForVision2Seq.from_pretrained(
+      const model=await AutoModelForVision2Seq.from_pretrained(
         VLM_ID,
         {
-          device: 'wasm',
-          dtype: {
-            embed_tokens: 'q8',
-            vision_encoder: 'q4',
-            decoder_model_merged: 'q4'
+          device:'wasm',
+          dtype:{
+            embed_tokens:'q8',
+            vision_encoder:'q4',
+            decoder_model_merged:'q4'
           },
-          progress_callback: onProgress
+          progress_callback:onProgress
         }
       )
 
-      return { processor, model }
-    })().catch(error => {
-      descriptionPromise = null
+      return {processor,model}
+    })().catch(error=>{
+      descriptionPromise=null
       throw error
     })
   }
@@ -93,118 +72,220 @@ async function getDescriptionModel(onProgress) {
   return descriptionPromise
 }
 
-export async function describeImage(image, onProgress) {
-  if (!image) {
-    throw new Error('No se recibió ninguna imagen.')
-  }
+export async function detectObjects(image){
+  const model=await getDetector()
+  return model.predict(image)
+}
 
-  let instance
-  let english = ''
-  let stage = 'Cargando SmolVLM'
+async function generateImageText(
+  image,
+  instruction,
+  onProgress,
+  maxTokens=320
+){
+  const {processor,model}=await getDescriptionModel(onProgress)
 
-  try {
-    instance = await getDescriptionModel(onProgress)
+  const inputImage=await load_image(image)
 
-    stage = 'Preparando imagen'
+  const messages=[{
+    role:'user',
+    content:[
+      {type:'image',image:inputImage},
+      {type:'text',text:instruction}
+    ]
+  }]
 
-    const loadedImage = await load_image(image)
+  const prompt=processor.apply_chat_template(
+    messages,
+    {add_generation_prompt:true}
+  )
 
-    const messages = [{
-      role: 'user',
-      content: [
-        { type: 'image' },
-        {
-          type: 'text',
-          text:
-            'Describe this image accurately in detail. ' +
-            'Identify the main visible objects, their appearance, ' +
-            'positions, actions and surroundings. ' +
-            'Do not invent details. ' +
-            'Write a natural description in English.'
-        }
-      ]
-    }]
+  const inputs=await processor(
+    prompt,
+    {images:inputImage}
+  )
 
-    stage = 'Procesando imagen'
+  const output=await model.generate({
+    ...inputs,
+    max_new_tokens:maxTokens,
+    do_sample:false
+  })
 
-    const prompt = instance.processor.apply_chat_template(
-      messages,
-      {
-        add_generation_prompt: true
-      }
-    )
+  const decoded=processor.batch_decode(
+    output,
+    {skip_special_tokens:true}
+  )
 
-    const inputs = await instance.processor(
-      prompt,
-      [loadedImage],
-      {
-        do_image_splitting: false
-      }
-    )
+  return decoded?.[0]||''
+}
 
-    stage = 'Generando descripción'
+export async function describeImage(image,onProgress){
+  const prompt=`
+Describe the main objects in this image.
+Explain their visible characteristics clearly.
+Do not invent details.
+`
 
-    const output = await instance.model.generate({
-      ...inputs,
-      max_new_tokens: 120
-    })
+  const text=await generateImageText(
+    image,
+    prompt,
+    onProgress,
+    180
+  )
 
-    const decoded = instance.processor.batch_decode(
-      output.slice(
-        null,
-        [inputs.input_ids.dims.at(-1), null]
-      ),
-      {
-        skip_special_tokens: true
-      }
-    )
+  return translateText(text)
+}
 
-    english = String(decoded?.[0] || '').trim()
+const UNKNOWN='No reconocido(a)'
 
-    if (!english) {
-      throw new Error('El modelo no generó texto.')
-    }
+function extractJSON(text){
+  if(!text)return null
 
-  } catch (error) {
-    throw new Error(
-      `${stage}: ${error?.message || 'Error desconocido'}`
-    )
-  }
+  const cleaned=text
+    .replace(/```json/gi,'')
+    .replace(/```/g,'')
+    .trim()
 
-  try {
-    const spanish = await translateText(
-      english,
-      'eng',
-      'spa',
-      onProgress
-    )
+  const start=cleaned.indexOf('{')
+  const end=cleaned.lastIndexOf('}')
 
-    if (!spanish?.trim()) {
-      throw new Error('El traductor devolvió un texto vacío.')
-    }
+  if(start<0||end<=start)return null
 
-    return spanish
-
-  } catch (error) {
-    throw new Error(
-      `Falló la traducción local: ${error?.message || 'Error desconocido'}`
-    )
+  try{
+    return JSON.parse(cleaned.slice(start,end+1))
+  }catch{
+    return null
   }
 }
 
-export async function closeAnalyzer() {
-  const pending = detectorPromise
-  detectorPromise = null
+function safeField(value){
+  if(typeof value!=='string')return UNKNOWN
 
-  if (!pending) return
+  const result=value.trim()
 
-  try {
-    const model = await pending
+  if(!result)return UNKNOWN
 
-    if (typeof model.close === 'function') {
-      await model.close()
-    } else if (typeof model.dispose === 'function') {
-      await model.dispose()
-    }
-  } catch {}
+  const lower=result.toLowerCase()
+
+  if(
+    lower==='unknown'||
+    lower==='not recognized'||
+    lower==='not identified'||
+    lower==='n/a'||
+    lower==='null'||
+    lower==='desconocido'||
+    lower==='no reconocido'
+  ){
+    return UNKNOWN
+  }
+
+  return result
+}
+
+export async function identifyImage(image,onProgress){
+  const instruction=`
+Analiza esta fotografía como un especialista en identificación visual.
+
+Identifica principalmente UNA sola cosa: el elemento más importante y visible.
+
+Primero determina su categoría:
+"Planta", "Animal", "Insecto" u "Objeto".
+
+Después completa los campos que correspondan.
+
+Si es una PLANTA:
+- nombre común
+- nombre científico
+- familia botánica
+- origen o hábitat
+- características visibles y generales
+- cuidados básicos
+
+Si es un ANIMAL o INSECTO:
+- nombre común
+- nombre científico
+- familia
+- hábitat
+- alimentación
+- comportamiento
+- características
+
+Si es un OBJETO:
+- nombre
+- tipo
+- marca, únicamente si es visible y reconocible
+- modelo, únicamente si es visible y reconocible
+- material
+- función
+- características
+
+No inventes marcas, modelos, especies ni datos.
+No confundas una posibilidad con una identificación segura.
+Si no puedes identificar un dato, escribe exactamente "No reconocido(a)".
+
+La descripción debe estar en español natural del Perú.
+Usa frases breves, claras y útiles.
+
+Devuelve ÚNICAMENTE un objeto JSON válido.
+Todos los valores deben ser cadenas de texto.
+
+Formato:
+{
+  "category": "",
+  "name": "",
+  "scientificName": "",
+  "family": "",
+  "type": "",
+  "brand": "",
+  "model": "",
+  "originHabitat": "",
+  "material": "",
+  "function": "",
+  "diet": "",
+  "behavior": "",
+  "characteristics": "",
+  "care": "",
+  "description": ""
+}
+`
+
+  const raw=await generateImageText(
+    image,
+    instruction,
+    onProgress,
+    320
+  )
+
+  const parsed=extractJSON(raw)
+
+  if(!parsed){
+    throw new Error(
+      'El modelo no pudo generar una identificación válida. Intenta con otra fotografía más clara.'
+    )
+  }
+
+  return {
+    category:safeField(parsed.category),
+    name:safeField(parsed.name),
+    scientificName:safeField(parsed.scientificName),
+    family:safeField(parsed.family),
+    type:safeField(parsed.type),
+    brand:safeField(parsed.brand),
+    model:safeField(parsed.model),
+    originHabitat:safeField(parsed.originHabitat),
+    material:safeField(parsed.material),
+    function:safeField(parsed.function),
+    diet:safeField(parsed.diet),
+    behavior:safeField(parsed.behavior),
+    characteristics:safeField(parsed.characteristics),
+    care:safeField(parsed.care),
+    description:safeField(parsed.description)
+  }
+}
+
+export function closeAnalyzer(){
+  if(detector){
+    detector=null
+    detectorPromise=null
+  }
 }
