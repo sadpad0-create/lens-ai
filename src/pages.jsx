@@ -11,7 +11,6 @@ import {
 } from './lib'
 
 import {
-  classifyImage,
   detectObjects,
   describeImage,
   closeAnalyzer
@@ -490,13 +489,12 @@ export function Scanner(){
   </>
 }
 
-/* IMAGE ANALYZER — YOLO + MOBILECLIP + SMOLVLM */
+/* IMAGE ANALYZER — YOLO + SMOLVLM */
 
 export function Analyzer(){
   const {t,cfg,save}=useApp()
 
   const [url,setFile,img]=useImage()
-  const [identified,setIdentified]=useState(null)
   const [objects,setObjects]=useState([])
   const [description,setDescription]=useState('')
   const [busy,setBusy]=useState(false)
@@ -508,7 +506,6 @@ export function Analyzer(){
   const change=f=>{
     run.current++
     setFile(f)
-    setIdentified(null)
     setObjects([])
     setDescription('')
     setBusy(false)
@@ -528,10 +525,8 @@ export function Analyzer(){
     if(!img.current||busy)return
 
     const id=++run.current
-    let stage='YOLO (detección de objetos)'
 
     setBusy(true)
-    setIdentified(null)
     setObjects([])
     setDescription('')
     setErr('')
@@ -543,14 +538,12 @@ export function Analyzer(){
 
       if(id!==run.current)return
 
-      /* 1. YOLO: DETECCIÓN DE OBJETOS */
+      // 1. YOLO: DETECCIÓN DE VARIOS OBJETOS
 
       setPhase(t(
         'Detectando objetos con YOLO...',
         'Detecting objects with YOLO...'
       ))
-
-      stage='YOLO (detección de objetos)'
 
       const detections=await detectObjects(img.current)
 
@@ -562,42 +555,20 @@ export function Analyzer(){
 
       setObjects(detected)
 
-      /* Permite mostrar los cuadros antes de cargar los otros modelos. */
+      // Mostrar los recuadros antes de continuar.
+
       await new Promise(resolve=>
         requestAnimationFrame(()=>resolve())
       )
 
       if(id!==run.current)return
 
-      /* 2. MOBILECLIP: IDENTIFICACIÓN PRINCIPAL */
-
-      setPhase(t(
-        'Identificando el objeto principal...',
-        'Identifying the main object...'
-      ))
-
-      stage='MobileCLIP (identificación)'
-
-      const result=await classifyImage(url)
-
-      if(id!==run.current)return
-
-      if(!result?.name){
-        throw new Error(
-          'No se pudo identificar el objeto principal.'
-        )
-      }
-
-      setIdentified(result)
-
-      /* 3. SMOLVLM: DESCRIPCIÓN DEL ENTORNO */
+      // 2. SMOLVLM: DESCRIPCIÓN GENERAL
 
       setPhase(t(
         'Describiendo el entorno...',
         'Describing the surroundings...'
       ))
-
-      stage='SmolVLM (descripción)'
 
       const detail=await describeImage(url)
 
@@ -605,33 +576,22 @@ export function Analyzer(){
 
       if(!detail?.trim()){
         throw new Error(
-          'No se pudo generar la descripción del entorno.'
+          'No se pudo generar la descripción general.'
         )
       }
 
       setDescription(detail)
 
-      const summary=[
-        `IDENTIFICACIÓN: ${result.name}`,
-        `CATEGORÍA: ${result.category}`,
-        `OBJETOS DETECTADOS: ${detected.length}`,
-        ...detected.map(
-          (item,index)=>
-            `${index+1}. ${item.name} (${Math.round(item.score*100)}%)`
-        ),
-        '',
-        'DESCRIPCIÓN DEL ENTORNO:',
-        detail
-      ].join('\n')
+      // Guardar solamente la descripción general.
 
-      await save('classifier',summary,image)
+      await save('classifier',detail,image)
 
     }catch(e){
       console.error('LENS Analyzer:',e)
 
       if(id===run.current){
         setErr(
-          `Error en ${stage}: ${e?.message||'Error desconocido'}`
+          `Error en el análisis: ${e?.message||'Error desconocido'}`
         )
       }
     }finally{
@@ -658,6 +618,9 @@ export function Analyzer(){
         }}
       >
         {objects.map((item,index)=>{
+          const imageWidth=img.current.naturalWidth
+          const imageHeight=img.current.naturalHeight
+
           const x=Number(item.x1)
           const y=Number(item.y1)
           const width=Number(item.x2)-x
@@ -672,11 +635,35 @@ export function Analyzer(){
             height<=0
           )return null
 
-          const label=`${item.name||'Objeto'} ${Math.round((Number(item.score)||0)*100)}%`
+          // Traducir las etiquetas de YOLO al español.
 
-          const labelHeight=Math.max(
-            24,
-            img.current.naturalWidth/35
+          const name=translateLabel(item.name)
+
+          const confidence=Math.round(
+            (Number(item.score)||0)*100
+          )
+
+          const label=`${name} ${confidence}%`
+
+          // Texto pequeño adaptado al tamaño de la fotografía.
+
+          const fontSize=Math.max(
+            10,
+            Math.min(15,imageWidth/100)
+          )
+
+          const labelHeight=fontSize*1.65
+          const labelWidth=Math.min(
+            imageWidth-x,
+            Math.max(
+              65,
+              label.length*fontSize*0.57+10
+            )
+          )
+
+          const labelY=Math.max(
+            0,
+            y-labelHeight
           )
 
           return (
@@ -690,34 +677,25 @@ export function Analyzer(){
                 stroke="#36d9ff"
                 strokeWidth={Math.max(
                   2,
-                  img.current.naturalWidth/300
+                  imageWidth/350
                 )}
               />
 
               <rect
                 x={x}
-                y={Math.max(0,y-labelHeight)}
-                width={Math.min(
-                  width,
-                  Math.max(100,label.length*img.current.naturalWidth/100)
-                )}
+                y={labelY}
+                width={labelWidth}
                 height={labelHeight}
                 fill="#36d9ff"
-                rx="4"
+                rx="2"
               />
 
               <text
                 x={x+5}
-                y={Math.max(
-                  17,
-                  y-Math.max(7,img.current.naturalWidth/100)
-                )}
+                y={labelY+fontSize*1.2}
                 fill="#00303d"
-                fontSize={Math.max(
-                  14,
-                  img.current.naturalWidth/55
-                )}
-                fontWeight="bold"
+                fontSize={fontSize}
+                fontWeight="600"
               >
                 {label}
               </text>
@@ -766,36 +744,10 @@ export function Analyzer(){
       <p className="error">{err}</p>
     }
 
-    {identified&&
-      <section className="card">
-        <h3>
-          {t('Objeto principal','Main object')}
-        </h3>
-
-        <h2>{identified.name}</h2>
-
-        <p>{identified.category}</p>
-      </section>
-    }
-
-    {objects.length>0&&
-      <section className="card">
-        <h3>
-          {t('Objetos detectados','Detected objects')}
-        </h3>
-
-        {objects.map((item,index)=>
-          <p key={index}>
-            {item.name||'Objeto'} — {Math.round((Number(item.score)||0)*100)}%
-          </p>
-        )}
-      </section>
-    }
-
     {description&&
       <section className="card">
         <h3>
-          {t('Descripción del entorno','Environment description')}
+          {t('Descripción general','General description')}
         </h3>
 
         <p style={{
