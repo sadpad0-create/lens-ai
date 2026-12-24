@@ -14,10 +14,7 @@ const YOLO_URL =
   'https://huggingface.co/unileon-robotics/YOLO26-ONNX/resolve/main/yolo26n.onnx'
 
 const VLM_ID = 'HuggingFaceTB/SmolVLM-256M-Instruct'
-
 const MOBILE_MODEL = 'Xenova/mobileclip_s0'
-const MOBILE_REVISION =
-  '504872fcd5a872468e2149579949ef521707f1aa'
 
 let detector = null
 let detectorPromise = null
@@ -102,7 +99,6 @@ async function getClassifier(onProgress) {
       'zero-shot-image-classification',
       MOBILE_MODEL,
       {
-        revision: MOBILE_REVISION,
         device: 'wasm',
         progress_callback: onProgress
       }
