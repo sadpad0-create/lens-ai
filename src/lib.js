@@ -83,6 +83,8 @@ export function thumb(src){
   return new Promise(ok=>c.toBlob(ok,'image/jpeg',.7))
 }
 
+/* MEDIAPIPE — ORIGINAL */
+
 const WASM='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm'
 const M='https://storage.googleapis.com/mediapipe-models/'
 
@@ -94,6 +96,20 @@ export const MP={
 export const clsId=q=>q==='high'
   ?'Xenova/vit-base-patch16-224'
   :'Xenova/mobilevit-small'
+
+/* ANALYZER — MODELOS INDEPENDIENTES */
+
+export const ANALYZER_MODELS={
+  detector:'https://huggingface.co/unileon-robotics/YOLO26-ONNX/resolve/main/yolo26n.onnx',
+  description:'HuggingFaceTB/SmolVLM-256M-Instruct'
+}
+
+export const ANALYZER_IDS={
+  detector:'analyzer:yolo26n',
+  description:'analyzer:smolvlm'
+}
+
+/* ESTADOS */
 
 export const status={}
 const subs=new Set()
@@ -122,6 +138,8 @@ export const onStatus=f=>{
   subs.add(f)
   return ()=>subs.delete(f)
 }
+
+/* IDIOMAS Y TRADUCCIÓN */
 
 const LANGS=['spa','eng','por','fra']
 
@@ -176,6 +194,8 @@ function idb(mode,fn){
   })
 }
 
+/* INVENTARIO */
+
 export async function inventory(){
   const [mp,a,b,cdn,tess]=await Promise.all([
     keys('lens-models'),
@@ -207,6 +227,23 @@ export async function inventory(){
 
   disk['ocr:spa+eng']=disk['ocr:spa']&&disk['ocr:eng']
 
+  /*
+   * Los modelos del nuevo analizador se descargan
+   * desde Hugging Face mediante Transformers/YOLO.
+   */
+  const detectorUrl=ANALYZER_MODELS.detector
+  const descriptionId=ANALYZER_MODELS.description
+
+  disk[ANALYZER_IDS.detector]=hf.some(u=>
+    u.includes('yolo26n.onnx')||
+    u.includes(encodeURIComponent(detectorUrl))
+  )
+
+  disk[ANALYZER_IDS.description]=hf.some(u=>
+    u.includes(descriptionId.replace('/','%2F'))||
+    u.includes(descriptionId)
+  )
+
   const offline={}
 
   for(const k in disk){
@@ -215,12 +252,16 @@ export async function inventory(){
         ?has('tesseract.js-core')&&has('worker.min.js')
         :k.startsWith('classifier')
           ?has('ort-wasm')
-          :has('vision_wasm')
+          :k.startsWith('analyzer:')
+            ?false
+            :has('vision_wasm')
     )
   }
 
   return {disk,offline}
 }
+
+/* BORRADO DE DATOS */
 
 export async function wipeData(){
   await db.clear()
@@ -237,7 +278,9 @@ export async function wipeData(){
     for(const r of await c.keys()){
       if(
         ['fast','high'].some(q=>r.url.includes(clsId(q)+'/'))||
-        Object.values(TRANSLATION_MODELS).some(m=>r.url.includes(m+'/'))
+        Object.values(TRANSLATION_MODELS).some(m=>r.url.includes(m+'/'))||
+        r.url.includes('yolo26n.onnx')||
+        r.url.includes('SmolVLM-256M-Instruct')
       ){
         await c.delete(r)
       }
@@ -253,6 +296,8 @@ export async function wipeData(){
   }
 }
 
+/* DESCARGA DE MODELOS MEDIAPIPE */
+
 async function modelBytes(url){
   const c=window.caches&&await caches.open('lens-models')
   let r=c&&await c.match(url)
@@ -267,6 +312,8 @@ async function modelBytes(url){
 
   return new Uint8Array(await r.arrayBuffer())
 }
+
+/* TASK MEDIAPIPE — NO MODIFICADO */
 
 export async function loadTask(kind,runningMode='VIDEO'){
   setStatus(kind,{phase:'loading',error:false})
@@ -325,6 +372,8 @@ export async function loadTask(kind,runningMode='VIDEO'){
     throw e
   }
 }
+
+/* CLASIFICADOR ORIGINAL */
 
 export async function loadClassifier(quality,onProgress){
   const id='classifier:'+quality
@@ -408,7 +457,7 @@ export async function loadClassifier(quality,onProgress){
   }
 }
 
-/* OCR — LIMPIEZA Y SELECCIÓN DE TEXTO */
+/* OCR — LIMPIEZA Y SELECCIÓN */
 
 function countOcrEmoji(value){
   return (String(value||'').match(/\p{Extended_Pictographic}/gu)||[]).length
@@ -652,10 +701,6 @@ function extractMainText(data){
     .map(line=>cleanOcrLine(line.text||''))
     .filter(Boolean)
 
-  /*
-   * Recupera puntuación aislada que Tesseract
-   * haya incluido en data.text pero no en data.lines.
-   */
   const rawLines=cleanOcrText(data?.text)
     .split('\n')
     .filter(Boolean)
@@ -677,7 +722,7 @@ function extractMainText(data){
   return result.join('\n').trim()
 }
 
-/* PREPARACIÓN DE IMAGEN OCR */
+/* PREPARACIÓN OCR */
 
 function loadImage(src){
   return new Promise((resolve,reject)=>{
