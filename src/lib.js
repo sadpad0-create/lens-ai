@@ -1,3 +1,4 @@
+
 import {createContext,useContext} from 'react'
 
 export const App=createContext()
@@ -96,7 +97,7 @@ export const clsId=q=>q==='high'
   ?'Xenova/vit-base-patch16-224'
   :'Xenova/mobilevit-small'
 
-/* ANALYZER — MODELOS INDEPENDIENTES */
+/* ANALYZER */
 
 export const ANALYZER_MODELS={
   detector:'https://huggingface.co/unileon-robotics/YOLO26-ONNX/resolve/main/yolo26n.onnx',
@@ -110,6 +111,7 @@ export const ANALYZER_IDS={
 }
 
 export const MOBILECLIP_ID='analyzer:mobileclip'
+export const YOLO_CACHE='lens-analyzer'
 
 export const LAB_MODELS={
   yolo:ANALYZER_IDS.detector,
@@ -205,12 +207,13 @@ function idb(mode,fn){
 /* INVENTARIO */
 
 export async function inventory(){
-  const [mp,a,b,cdn,tess]=await Promise.all([
+  const [mp,a,b,cdn,tess,yolo]=await Promise.all([
     keys('lens-models'),
     keys('lens-hf'),
     keys('transformers-cache'),
     keys('lens-cdn'),
-    idb('readonly',s=>s.getAllKeys())
+    idb('readonly',s=>s.getAllKeys()),
+    keys(YOLO_CACHE)
   ])
 
   const hf=[...a,...b]
@@ -235,20 +238,14 @@ export async function inventory(){
 
   disk['ocr:spa+eng']=disk['ocr:spa']&&disk['ocr:eng']
 
-  /*
-   * Los modelos del Analyzer se descargan
-   * desde Hugging Face mediante Transformers/YOLO.
-   */
-
   const detectorUrl=ANALYZER_MODELS.detector
   const descriptionId=ANALYZER_MODELS.description
   const mobileclipId=ANALYZER_MODELS.mobileclip
 
-  disk[ANALYZER_IDS.detector]=hf.some(u=>
-    u.includes('yolo26n.onnx')||
-    u.includes(encodeURIComponent(detectorUrl))
-  )
+  // YOLO: se comprueba la caché persistente propia.
+  disk[ANALYZER_IDS.detector]=yolo.includes(detectorUrl)
 
+  // Transformers: detección aproximada de recursos descargados.
   disk[ANALYZER_IDS.description]=hf.some(u=>
     u.includes(descriptionId.replace('/','%2F'))||
     u.includes(descriptionId)
@@ -274,6 +271,13 @@ export async function inventory(){
     )
   }
 
+  // YOLO requiere su archivo y el motor ONNX Runtime local.
+  offline[ANALYZER_IDS.detector]=
+    disk[ANALYZER_IDS.detector]&&has('ort-wasm')
+
+  // No se confirma disponibilidad offline de SmolVLM ni MobileCLIP
+  // mediante una coincidencia parcial de archivos.
+
   return {disk,offline}
 }
 
@@ -283,7 +287,11 @@ export async function wipeData(){
   await db.clear()
 
   for(const n of await window.caches?.keys()||[]){
-    if(n==='lens-models'||n==='lens-hf'){
+    if(
+      n==='lens-models'||
+      n==='lens-hf'||
+      n===YOLO_CACHE
+    ){
       await caches.delete(n)
     }
   }
@@ -331,7 +339,7 @@ async function modelBytes(url){
   return new Uint8Array(await r.arrayBuffer())
 }
 
-/* TASK MEDIAPIPE — NO MODIFICADO */
+/* TASK MEDIAPIPE — ORIGINAL */
 
 export async function loadTask(kind,runningMode='VIDEO'){
   setStatus(kind,{phase:'loading',error:false})
