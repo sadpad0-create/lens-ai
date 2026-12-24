@@ -24,7 +24,7 @@ export function Home({tools,history}){
     <div className="hero">
       <div>
         <h1>LENS AI</h1>
-        <p className="creator">creada por mi queridísimo Erick ❤️</p>
+        <p className="creator">hecha con café, código y trasnoche por Erick G..z</p>
         <p>
           {t(
             'Tu laboratorio de visión artificial. Las imágenes se procesan en este dispositivo.',
