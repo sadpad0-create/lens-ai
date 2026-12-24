@@ -1,10 +1,21 @@
 
 import {useEffect,useRef,useState} from 'react'
-import {Upload,Copy,Download,Trash2,Eraser,ScanText,Sparkles,Camera} from 'lucide-react'
+import {
+  Upload,Copy,Download,Trash2,Eraser,
+  ScanText,Sparkles,Camera
+} from 'lucide-react'
+
 import {
   useApp,db,thumb,status,onStatus,loadTask,loadOcr,
   inventory,verify,wipeData,clsId,detectLanguage,translateText
 } from './lib'
+
+import {
+  detectObjects,
+  describeImage,
+  closeAnalyzer
+} from './analyzer'
+
 import {Bars} from './camera'
 import {translateLabel} from './labels'
 
@@ -458,118 +469,193 @@ export function Scanner(){
   </>
 }
 
-/* IMAGE ANALYZER */
+/* IMAGE ANALYZER — YOLO26n + SMOLVLM */
 
 export function Analyzer(){
   const {t,cfg,save}=useApp()
 
   const [url,setFile,img]=useImage()
-  const [res,setRes]=useState([])
+  const [objects,setObjects]=useState([])
+  const [description,setDescription]=useState('')
   const [busy,setBusy]=useState(false)
+  const [phase,setPhase]=useState('')
   const [err,setErr]=useState('')
 
-  const model=useRef(null)
   const run=useRef(0)
 
-  useEffect(()=>()=> {
+  const change=f=>{
     run.current++
+    setFile(f)
+    setObjects([])
+    setDescription('')
+    setBusy(false)
+    setPhase('')
+    setErr('')
+    closeAnalyzer()
+  }
 
-    const p=model.current
-    model.current=null
-
-    p?.then(m=>m.close(),()=>{})
+  useEffect(()=>{
+    return ()=>{
+      run.current++
+      closeAnalyzer()
+    }
   },[])
 
   async function analyze(){
+    if(!img.current||busy)return
+
     const id=++run.current
 
     setBusy(true)
+    setObjects([])
+    setDescription('')
     setErr('')
-    setRes([])
 
     try{
       const image=cfg.thumbs
         ?await thumb(img.current)
         :null
 
-      model.current||=loadTask('objects','IMAGE').catch(e=>{
-        model.current=null
-        throw e
-      })
+      if(id!==run.current)return
 
-      const m=await model.current
+      setPhase(t(
+        'Detectando objetos...',
+        'Detecting objects...'
+      ))
+
+      const detections=await detectObjects(img.current)
 
       if(id!==run.current)return
 
-      const out=m.task.detect(img.current)
+      setObjects(detections)
 
-      const items=(out.detections||[]).map(d=>{
-        const c=d.categories?.[0]||{}
-        const b=d.boundingBox||{}
+      await closeAnalyzer()
 
-        const x=(b.originX||0)+(b.width||0)/2
-        const y=(b.originY||0)+(b.height||0)/2
+      setPhase(t(
+        'Generando descripción detallada...',
+        'Generating detailed description...'
+      ))
 
-        const w=img.current.naturalWidth
-        const h=img.current.naturalHeight
-
-        const horizontal=
-          x<w/3?'izquierda':
-          x>w*2/3?'derecha':
-          'centro'
-
-        const vertical=
-          y<h/3?'arriba':
-          y>h*2/3?'abajo':
-          'medio'
-
-        return {
-          name:translateLabel(c.categoryName||'Objeto'),
-          score:c.score||0,
-          position:vertical+' · '+horizontal
-        }
-      })
+      const detail=await describeImage(url)
 
       if(id!==run.current)return
 
-      setRes(items)
+      if(!detail?.trim()){
+        throw new Error(
+          'No se pudo generar la descripción.'
+        )
+      }
 
-      save(
-        'classifier',
-        items.map(i=>
-          `${i.name}: ${(i.score*100).toFixed(1)}% — ${i.position}`
-        ).join('\n'),
-        image
-      )
+      setDescription(detail)
 
-    }catch{
+      const summary=[
+        'OBJETOS:',
+        ...detections.map(o=>
+          `${o.name}: ${(o.score*100).toFixed(1)}%`
+        ),
+        '',
+        'DESCRIPCIÓN:',
+        detail
+      ].join('\n')
+
+      await save('classifier',summary,image)
+
+    }catch(e){
+      console.error('LENS Analyzer:',e)
+
       if(id===run.current){
-        setErr(t(
-          'No se pudo analizar. Revisa tu conexión e inténtalo de nuevo.',
-          'Analysis failed. Check your connection and retry.'
+        setErr(e?.message||t(
+          'No se pudo completar el análisis. Revisa tu conexión e inténtalo nuevamente.',
+          'Analysis failed. Check your connection and try again.'
         ))
       }
     }finally{
-      if(id===run.current)setBusy(false)
+      if(id===run.current){
+        setBusy(false)
+        setPhase('')
+      }
     }
   }
 
-  const change=f=>{
-    run.current++
-    setRes([])
-    setBusy(false)
-    setErr('')
-    setFile(f)
-  }
+  const width=img.current?.naturalWidth||1
+  const height=img.current?.naturalHeight||1
 
   return <>
-    <Picker
-      url={url}
-      imgRef={img}
-      setFile={change}
-    />
+    <div style={{
+      position:'relative',
+      width:'100%'
+    }}>
+      <Picker
+        url={url}
+        imgRef={img}
+        setFile={change}
+      />
 
-    <Notice id="objects"/>
+      {url&&objects.length>0&&
+        <svg
+          viewBox={`0 0 ${width} ${height}`}
+          preserveAspectRatio="none"
+          style={{
+            position:'absolute',
+            inset:0,
+            width:'100%',
+            height:'100%',
+            pointerEvents:'none',
+            overflow:'visible'
+          }}
+        >
+          {objects.map((o,i)=>{
+            const x=o.x1
+            const y=o.y1
+            const w=o.x2-o.x1
+            const h=o.y2-o.y1
+
+            const label=
+              `${translateLabel(o.name)} ${(o.score*100).toFixed(0)}%`
+
+            const labelWidth=Math.min(
+              width-x,
+              Math.max(90,label.length*10+16)
+            )
+
+            return <g key={i}>
+              <rect
+                x={x}
+                y={y}
+                width={w}
+                height={h}
+                fill="#36d9ff"
+                fillOpacity=".08"
+                stroke="#36d9ff"
+                strokeWidth="2"
+                vectorEffect="non-scaling-stroke"
+                rx="4"
+              />
+
+              <rect
+                x={x}
+                y={Math.max(0,y-27)}
+                width={labelWidth}
+                height="25"
+                rx="4"
+                fill="#07131e"
+                fillOpacity=".94"
+              />
+
+              <text
+                x={x+6}
+                y={Math.max(17,y-10)}
+                fill="#ffffff"
+                fontSize={Math.max(12,width*.018)}
+                fontWeight="600"
+              >
+                {label}
+              </text>
+            </g>
+          })}
+        </svg>
+      }
+    </div>
 
     <div className="row">
       <button
@@ -578,11 +664,11 @@ export function Analyzer(){
         onClick={analyze}
       >
         <Sparkles/>
-        {t('Analizar','Analyze')}
+        {t('Analizar imagen','Analyze image')}
       </button>
 
       <button
-        disabled={!url}
+        disabled={!url||busy}
         onClick={()=>change(null)}
       >
         <Eraser/>
@@ -591,21 +677,29 @@ export function Analyzer(){
     </div>
 
     {busy&&
-      <p>
+      <p role="status">
         <i className="spin"/>
-        {t('Detectando objetos...','Detecting objects...')}
+        {phase}
       </p>
     }
 
-    {err&&<p className="error">{err}</p>}
+    {err&&
+      <p className="error">{err}</p>
+    }
 
-    <Bars
-      items={res}
-      empty={t(
-        'Aquí aparecerán los objetos detectados y sus resultados.',
-        'Detected objects and results will appear here.'
-      )}
-    />
+    {description&&
+      <section className="card">
+        <h3>
+          {t('Descripción de la escena','Scene description')}
+        </h3>
+        <p style={{
+          whiteSpace:'pre-wrap',
+          lineHeight:1.7
+        }}>
+          {description}
+        </p>
+      </section>
+    }
   </>
 }
 
@@ -1032,7 +1126,7 @@ export function Settings({setCfg,refresh,history}){
     <p className="muted">
       {t(
         'Atajos: 1–8 secciones, espacio pausa, Esc detiene la cámara.',
-        'Shortcuts: 1–8 sections, space pauses, Esc stops camera.'
+        'Shortcuts: 1–8 sections, space pauses, Esc stops the camera.'
       )}
     </p>
   </>
