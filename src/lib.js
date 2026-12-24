@@ -436,7 +436,7 @@ export async function loadClassifier(quality,onProgress){
   }
 }
 
-/* OCR: limpieza y extracción de texto */
+/* OCR: procesamiento y extracción inteligente */
 
 function cleanOcrText(value){
   return String(value||'')
@@ -472,8 +472,9 @@ function extractMainText(data){
     return Math.max(0,(b.y1||0)-(b.y0||0))
   }).filter(n=>n>0)
 
-  const median=heights.length
-    ?[...heights].sort((a,b)=>a-b)[Math.floor(heights.length/2)]
+  const sorted=[...heights].sort((a,b)=>a-b)
+  const median=sorted.length
+    ?sorted[Math.floor(sorted.length/2)]
     :0
 
   const selected=lines.filter(line=>{
@@ -486,13 +487,17 @@ function extractMainText(data){
     if(!letters||symbols>letters)return false
 
     const confidence=Number(line.confidence)
-    if(Number.isFinite(confidence)&&confidence<30)return false
+
+    if(Number.isFinite(confidence)&&confidence<35){
+      return false
+    }
 
     const b=line.bbox||{}
     const height=Math.max(0,(b.y1||0)-(b.y0||0))
 
-    // Descarta texto diminuto, como algunas marcas de agua.
-    if(median&&height>0&&height<median*.38)return false
+    if(median&&height>0&&height<median*.42){
+      return false
+    }
 
     return true
   })
@@ -502,6 +507,74 @@ function extractMainText(data){
     .join('\n')
 
   return cleanOcrText(result)||cleanOcrText(data?.text)
+}
+
+async function prepareOcrImage(src){
+  const image=await new Promise((resolve,reject)=>{
+    const img=new Image()
+    img.onload=()=>resolve(img)
+    img.onerror=reject
+    img.src=src
+  })
+
+  const originalWidth=image.naturalWidth
+  const originalHeight=image.naturalHeight
+
+  const maxSide=Math.max(originalWidth,originalHeight)
+
+  const scale=Math.min(
+    2.5,
+    2200/maxSide,
+    Math.max(1,1400/maxSide)
+  )
+
+  const canvas=document.createElement('canvas')
+
+  canvas.width=Math.max(1,Math.round(originalWidth*scale))
+  canvas.height=Math.max(1,Math.round(originalHeight*scale))
+
+  const ctx=canvas.getContext('2d',{
+    willReadFrequently:true
+  })
+
+  ctx.drawImage(image,0,0,canvas.width,canvas.height)
+
+  const frame=ctx.getImageData(
+    0,0,canvas.width,canvas.height
+  )
+
+  const pixels=frame.data
+
+  for(let i=0;i<pixels.length;i+=4){
+    const gray=
+      pixels[i]*.299+
+      pixels[i+1]*.587+
+      pixels[i+2]*.114
+
+    const contrast=1.28
+
+    const value=Math.max(
+      0,
+      Math.min(255,(gray-128)*contrast+128)
+    )
+
+    pixels[i]=value
+    pixels[i+1]=value
+    pixels[i+2]=value
+  }
+
+  ctx.putImageData(frame,0,0)
+
+  return canvas
+}
+
+function scoreOcr(data){
+  const text=extractMainText(data)
+
+  const confidence=Number(data?.confidence)||0
+  const length=(text.match(/[\p{L}\p{N}]/gu)||[]).length
+
+  return confidence+Math.min(length,180)*.08
 }
 
 export async function loadOcr(lang,onPct){
@@ -536,12 +609,65 @@ export async function loadOcr(lang,onPct){
 
     let closed=false
 
+    async function recognizeBest(src){
+      if(closed){
+        throw new Error('OCR worker is closed')
+      }
+
+      const enhanced=await prepareOcrImage(src)
+
+      const first=await w.recognize(enhanced)
+
+      if(closed){
+        throw new Error('OCR worker is closed')
+      }
+
+      let second=null
+
+      try{
+        await w.setParameters({
+          tessedit_pageseg_mode:'11',
+          preserve_interword_spaces:'1'
+        })
+
+        second=await w.recognize(src)
+
+        await w.setParameters({
+          tessedit_pageseg_mode:'6',
+          preserve_interword_spaces:'1'
+        })
+      }catch{}
+
+      const best=second&&scoreOcr(second.data)>scoreOcr(first.data)
+        ?second.data
+        :first.data
+
+      return {
+        text:extractMainText(best),
+        confidence:Number(best.confidence)||0,
+        words:(best.words||[])
+          .filter(word=>Number(word.confidence)>=40)
+          .map(word=>({
+            text:word.text,
+            confidence:word.confidence
+          }))
+      }
+    }
+
     return {
       read:async src=>{
-        if(closed)throw new Error('OCR worker is closed')
+        const result=await recognizeBest(src)
 
-        const {data}=await w.recognize(src)
-        const result=extractMainText(data)
+        setStatus(id,{
+          ok:true,
+          error:false
+        })
+
+        return result.text
+      },
+
+      readDetailed:async src=>{
+        const result=await recognizeBest(src)
 
         setStatus(id,{
           ok:true,
@@ -549,29 +675,6 @@ export async function loadOcr(lang,onPct){
         })
 
         return result
-      },
-
-      readDetailed:async src=>{
-        if(closed)throw new Error('OCR worker is closed')
-
-        const {data}=await w.recognize(src)
-        const result=extractMainText(data)
-
-        setStatus(id,{
-          ok:true,
-          error:false
-        })
-
-        return {
-          text:result,
-          confidence:Number(data.confidence)||0,
-          words:(data.words||[])
-            .filter(word=>Number(word.confidence)>=40)
-            .map(word=>({
-              text:word.text,
-              confidence:word.confidence
-            }))
-        }
       },
 
       close:async()=>{
@@ -585,6 +688,7 @@ export async function loadOcr(lang,onPct){
         }
       }
     }
+
   }catch(e){
     setStatus(id,{
       phase:null,
