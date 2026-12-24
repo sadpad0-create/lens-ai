@@ -41,7 +41,7 @@ async function getYoloModel(onProgress) {
 
   if (!yoloPromise) {
     yoloPromise = (async () => {
-      onProgress?.({status: 'loading'})
+      onProgress?.({status:'loading'})
 
       try {
         const model = await YOLO.load(YOLO_URL)
@@ -72,7 +72,7 @@ async function getDescriptionModel(onProgress) {
       try {
         processor = await AutoProcessor.from_pretrained(
           VLM_ID,
-          {progress_callback: onProgress}
+          {progress_callback:onProgress}
         )
       } catch (error) {
         throw new Error(
@@ -84,13 +84,13 @@ async function getDescriptionModel(onProgress) {
         model = await AutoModelForVision2Seq.from_pretrained(
           VLM_ID,
           {
-            device: 'wasm',
-            dtype: {
-              embed_tokens: 'q8',
-              vision_encoder: 'q4',
-              decoder_model_merged: 'q4'
+            device:'wasm',
+            dtype:{
+              embed_tokens:'q8',
+              vision_encoder:'q4',
+              decoder_model_merged:'q4'
             },
-            progress_callback: onProgress
+            progress_callback:onProgress
           }
         )
       } catch (error) {
@@ -99,7 +99,7 @@ async function getDescriptionModel(onProgress) {
         )
       }
 
-      return {processor, model}
+      return {processor,model}
     })().catch(error => {
       descriptionPromise = null
       throw error
@@ -118,29 +118,31 @@ async function getClassifier(onProgress) {
     classifierPromise = (async () => {
       const tokenizer = await AutoTokenizer.from_pretrained(
         MOBILE_MODEL,
-        {progress_callback: onProgress}
+        {progress_callback:onProgress}
       )
 
-      const textModel = await CLIPTextModelWithProjection.from_pretrained(
-        MOBILE_MODEL,
-        {
-          device: 'wasm',
-          progress_callback: onProgress
-        }
-      )
+      const textModel =
+        await CLIPTextModelWithProjection.from_pretrained(
+          MOBILE_MODEL,
+          {
+            device:'wasm',
+            progress_callback:onProgress
+          }
+        )
 
       const processor = await AutoProcessor.from_pretrained(
         MOBILE_MODEL,
-        {progress_callback: onProgress}
+        {progress_callback:onProgress}
       )
 
-      const visionModel = await CLIPVisionModelWithProjection.from_pretrained(
-        MOBILE_MODEL,
-        {
-          device: 'wasm',
-          progress_callback: onProgress
-        }
-      )
+      const visionModel =
+        await CLIPVisionModelWithProjection.from_pretrained(
+          MOBILE_MODEL,
+          {
+            device:'wasm',
+            progress_callback:onProgress
+          }
+        )
 
       const models = {
         tokenizer,
@@ -162,7 +164,7 @@ async function getClassifier(onProgress) {
 
 // REDIMENSIONAR IMAGEN
 
-async function resizeForVision(image, maxSide = 320) {
+async function resizeForVision(image,maxSide=320) {
   let bitmap = null
 
   try {
@@ -177,11 +179,11 @@ async function resizeForVision(image, maxSide = 320) {
 
     const scale = Math.min(
       1,
-      maxSide / Math.max(bitmap.width, bitmap.height)
+      maxSide / Math.max(bitmap.width,bitmap.height)
     )
 
-    const width = Math.max(1, Math.round(bitmap.width * scale))
-    const height = Math.max(1, Math.round(bitmap.height * scale))
+    const width = Math.max(1,Math.round(bitmap.width*scale))
+    const height = Math.max(1,Math.round(bitmap.height*scale))
 
     const canvas = document.createElement('canvas')
     canvas.width = width
@@ -193,10 +195,10 @@ async function resizeForVision(image, maxSide = 320) {
       throw new Error('No se pudo preparar la imagen.')
     }
 
-    context.drawImage(bitmap, 0, 0, width, height)
+    context.drawImage(bitmap,0,0,width,height)
 
     const resized = await new Promise(resolve => {
-      canvas.toBlob(resolve, 'image/jpeg', 0.70)
+      canvas.toBlob(resolve,'image/jpeg',0.70)
     })
 
     canvas.width = 1
@@ -219,10 +221,10 @@ async function generateImageText(
   image,
   instruction,
   onProgress,
-  maxTokens = 128,
-  resize = false
+  maxTokens=128,
+  resize=false
 ) {
-  const {processor, model} =
+  const {processor,model} =
     await getDescriptionModel(onProgress)
 
   let preparedImage = image
@@ -230,25 +232,25 @@ async function generateImageText(
 
   try {
     if (resize) {
-      preparedImage = await resizeForVision(image, 320)
+      preparedImage = await resizeForVision(image,320)
       temporaryUrl = preparedImage !== image
     }
 
     const inputImage = await load_image(preparedImage)
 
     const messages = [{
-      role: 'user',
-      content: [
-        {type: 'image'},
-        {type: 'text', text: instruction}
+      role:'user',
+      content:[
+        {type:'image'},
+        {type:'text',text:instruction}
       ]
     }]
 
     const prompt = processor.apply_chat_template(
       messages,
       {
-        tokenize: false,
-        add_generation_prompt: true
+        tokenize:false,
+        add_generation_prompt:true
       }
     )
 
@@ -257,19 +259,19 @@ async function generateImageText(
       [inputImage]
     )
 
-    onProgress?.({status: 'generating'})
+    onProgress?.({status:'generating'})
 
-    await new Promise(resolve => setTimeout(resolve, 50))
+    await new Promise(resolve => setTimeout(resolve,50))
 
     const output = await model.generate({
       ...inputs,
-      max_new_tokens: maxTokens,
-      do_sample: false
+      max_new_tokens:maxTokens,
+      do_sample:false
     })
 
     const decoded = processor.batch_decode(
       output,
-      {skip_special_tokens: true}
+      {skip_special_tokens:true}
     )
 
     return decoded?.[0] || ''
@@ -283,7 +285,7 @@ async function generateImageText(
 
 // IMAGE ANALYZER: DESCRIPCIÓN DEL ENTORNO
 
-export async function describeImage(image, onProgress) {
+export async function describeImage(image,onProgress) {
   const prompt = `
 Describe the visible environment and surroundings in this photograph.
 
@@ -398,8 +400,8 @@ async function getCandidateEmbeddings(models) {
       const inputs = models.tokenizer(
         texts,
         {
-          padding: 'max_length',
-          truncation: true
+          padding:'max_length',
+          truncation:true
         }
       )
 
@@ -419,7 +421,7 @@ async function getCandidateEmbeddings(models) {
 
 // CLASIFICADOR COMPARTIDO CON VISION AI
 
-export async function identifyImage(image, onProgress) {
+export async function identifyImage(image,onProgress) {
   const models = await getClassifier(onProgress)
 
   onProgress?.({status:'generating'})
@@ -467,7 +469,7 @@ export async function identifyImage(image, onProgress) {
 
   if (
     !best ||
-    typeof best.label!=='string' ||
+    typeof best.label !== 'string' ||
     !Number.isFinite(best.score)
   ) {
     throw new Error(
@@ -530,10 +532,7 @@ export async function detectObjects(image,onProgress) {
 
   onProgress?.({status:'generating'})
 
-  const results = await model.predict(image,{
-    conf:0.50,
-    iou:0.65
-  })
+  const results = await model.predict(image)
 
   const boxes = Array.from(results?.boxes || [])
     .filter(box =>
@@ -544,10 +543,9 @@ export async function detectObjects(image,onProgress) {
       Number.isFinite(box.conf) &&
       box.x2 > box.x1 &&
       box.y2 > box.y1 &&
-      box.conf >= 0.50
+      box.conf > 0
     )
     .sort((a,b)=>b.conf-a.conf)
-    .slice(0,8)
 
   onProgress?.({status:'done'})
 
