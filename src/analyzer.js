@@ -34,7 +34,7 @@ try {
   env.backends.onnx.wasm.numThreads = 1
 } catch {}
 
-// YOLO: CARGA DEL MODELO
+// YOLO: CARGA DEL MODELO EN CPU
 
 async function getYoloModel(onProgress) {
   if (yoloModel) return yoloModel
@@ -44,7 +44,10 @@ async function getYoloModel(onProgress) {
       onProgress?.({status:'loading'})
 
       try {
-        const model = await YOLO.load(YOLO_URL)
+        const model = await YOLO.load(YOLO_URL, {
+          device:'cpu'
+        })
+
         yoloModel = model
         return model
       } catch (error) {
