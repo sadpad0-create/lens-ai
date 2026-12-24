@@ -12,19 +12,54 @@ import {
   env
 } from '@huggingface/transformers'
 
+import {YOLO} from '@ultralytics/yolo'
+
 const VLM_ID = 'HuggingFaceTB/SmolVLM-256M-Instruct'
 const MOBILE_MODEL = 'Xenova/mobileclip_s0'
+
+const YOLO_URL =
+  'https://huggingface.co/unileon-robotics/YOLO26-ONNX/resolve/main/yolo26n.onnx'
 
 let descriptionPromise = null
 let classifier = null
 let classifierPromise = null
 let candidateEmbeddingsPromise = null
 
+let yoloModel = null
+let yoloPromise = null
+
 const UNKNOWN = 'No reconocido(a)'
 
 try {
   env.backends.onnx.wasm.numThreads = 1
 } catch {}
+
+// YOLO: CARGA DEL MODELO
+
+async function getYoloModel(onProgress) {
+  if (yoloModel) return yoloModel
+
+  if (!yoloPromise) {
+    yoloPromise = (async () => {
+      onProgress?.({status: 'loading'})
+
+      try {
+        const model = await YOLO.load(YOLO_URL)
+        yoloModel = model
+        return model
+      } catch (error) {
+        throw new Error(
+          `No se pudo cargar YOLO: ${error.message}`
+        )
+      }
+    })().catch(error => {
+      yoloPromise = null
+      throw error
+    })
+  }
+
+  return yoloPromise
+}
 
 // SMOLVLM: DESCRIPCIÓN DEL ENTORNO
 
@@ -484,13 +519,50 @@ export async function classifyImage(image,onProgress) {
   return identifyImage(image,onProgress)
 }
 
-// COMPATIBILIDAD CON EL RESTO DE LA APLICACIÓN
+// YOLO: DETECCIÓN DE OBJETOS PARA IMAGE ANALYZER
 
-export function detectObjects() {
-  return Promise.resolve([])
+export async function detectObjects(image,onProgress) {
+  if (!image) {
+    throw new Error('No se recibió una imagen.')
+  }
+
+  const model = await getYoloModel(onProgress)
+
+  onProgress?.({status:'generating'})
+
+  const results = await model.predict(image,{
+    conf:0.50,
+    iou:0.65
+  })
+
+  const boxes = Array.from(results?.boxes || [])
+    .filter(box =>
+      Number.isFinite(box.x1) &&
+      Number.isFinite(box.y1) &&
+      Number.isFinite(box.x2) &&
+      Number.isFinite(box.y2) &&
+      Number.isFinite(box.conf) &&
+      box.x2 > box.x1 &&
+      box.y2 > box.y1 &&
+      box.conf >= 0.50
+    )
+    .sort((a,b)=>b.conf-a.conf)
+    .slice(0,8)
+
+  onProgress?.({status:'done'})
+
+  return boxes.map(box=>({
+    x1:box.x1,
+    y1:box.y1,
+    x2:box.x2,
+    y2:box.y2,
+    name:box.name || 'Objeto',
+    score:box.conf
+  }))
 }
 
+// COMPATIBILIDAD
+
 export function closeAnalyzer() {
-  // No se necesita cerrar YOLO.
-  // Los modelos compartidos se conservan en memoria.
+  // Conserva los modelos en memoria para reutilizarlos.
 }
