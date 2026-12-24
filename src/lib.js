@@ -429,25 +429,7 @@ function cleanOcrText(value){
     .replace(/\r/g,'')
     .split('\n')
     .map(cleanOcrLine)
-    .filter(line=>{
-      if(!line)return false
-
-      const letters=(line.match(/\p{L}/gu)||[]).length
-      const numbers=(line.match(/\p{N}/gu)||[]).length
-
-      // Conserva también puntuación aislada.
-      if(!letters&&!numbers){
-        return /^[.…·•⋯]{1,20}$/.test(line)
-      }
-
-      const emojis=countOcrEmoji(line)
-      const withoutEmoji=line.replace(/\p{Extended_Pictographic}/gu,'')
-      const symbols=(withoutEmoji.match(/[^\p{L}\p{N}\s]/gu)||[]).length
-
-      if(symbols>letters+numbers+5)return false
-
-      return true
-    })
+    .filter(Boolean)
     .join('\n')
     .trim()
 }
@@ -470,7 +452,6 @@ function lineQuality(line){
   const letters=(value.match(/\p{L}/gu)||[]).length
   const digits=(value.match(/\p{N}/gu)||[]).length
 
-  // Permite signos de puntuación independientes.
   if(!letters&&!digits){
     return /^[.…·•⋯]{1,20}$/.test(value)
   }
@@ -478,14 +459,11 @@ function lineQuality(line){
   const withoutEmoji=value.replace(/\p{Extended_Pictographic}/gu,'')
   const symbols=(withoutEmoji.match(/[^\p{L}\p{N}\s]/gu)||[]).length
 
-  if(symbols>letters+digits+5)return false
-
-  return true
+  return symbols<=letters+digits+5
 }
 
 function getLineBox(line){
   const box=line?.bbox
-
   if(!box)return null
 
   const x0=Number(box.x0)
@@ -514,24 +492,16 @@ function horizontalOverlap(a,b){
 
   const left=Math.max(a.x0,b.x0)
   const right=Math.min(a.x1,b.x1)
-  const overlap=Math.max(0,right-left)
 
-  return overlap/Math.max(1,Math.min(a.width,b.width))
+  return Math.max(0,right-left)/Math.max(1,Math.min(a.width,b.width))
 }
 
 function lineDistance(a,b){
-  if(!a||!b)return Infinity
-
-  const vertical=Math.max(
-    0,
-    Math.max(a.y0,b.y0)-Math.min(a.y1,b.y1)
-  )
-
-  const horizontal=Math.abs(a.centerX-b.centerX)
+  if(!a||!b)return {vertical:Infinity,horizontal:Infinity}
 
   return {
-    vertical,
-    horizontal
+    vertical:Math.max(0,Math.max(a.y0,b.y0)-Math.min(a.y1,b.y1)),
+    horizontal:Math.abs(a.centerX-b.centerX)
   }
 }
 
@@ -548,52 +518,53 @@ function selectMainLines(lines){
 
   if(!valid.length)return []
 
+  const punctuation=item=>
+    /^[.…·•⋯]{1,20}$/.test(item.text)
+
+  const characterCount=item=>
+    (item.text.match(/[\p{L}\p{N}]/gu)||[]).length
+
   const heights=valid
     .map(item=>item.box?.height||0)
     .filter(height=>height>0)
     .sort((a,b)=>a-b)
 
-  if(!heights.length){
-    return valid
-      .filter(item=>item.confidence>=15||/^[.…·•⋯]{1,20}$/.test(item.text))
-      .map(item=>item.line)
-  }
+  const maxHeight=heights.at(-1)||0
 
-  const maxHeight=heights[heights.length-1]
-  const median=heights[Math.floor(heights.length/2)]
+  let anchors=valid.filter(item=>{
+    const count=characterCount(item)
 
-  // Líneas grandes y textos destacados.
-  const anchors=valid.filter(item=>{
-    const height=item.box?.height||0
-    const letters=(item.text.match(/\p{L}/gu)||[]).length
-    const digits=(item.text.match(/\p{N}/gu)||[]).length
-    const length=letters+digits
+    if(count<2)return false
+    if(!item.box)return item.confidence>=15
 
-    if(!height)return item.confidence>=15&&length>=1
+    const height=item.box.height
 
     return (
-      height>=maxHeight*.58||
-      (height>=median*.82&&item.confidence>=35)||
-      (height>=maxHeight*.42&&item.confidence>=65)
+      height>=maxHeight*.42||
+      (height>=maxHeight*.25&&item.confidence>=45)
     )
   })
 
   if(!anchors.length){
-    return valid
-      .filter(item=>{
-        const length=(item.text.match(/[\p{L}\p{N}]/gu)||[]).length
-        return (
-          item.confidence>=15||
-          /^[.…·•⋯]{1,20}$/.test(item.text)
-        )&&length>=1
-      })
-      .sort((a,b)=>{
-        const scoreA=(a.box?.height||0)*.7+a.confidence*.3
-        const scoreB=(b.box?.height||0)*.7+b.confidence*.3
-        return scoreB-scoreA
-      })
-      .slice(0,12)
-      .map(item=>item.line)
+    const fallback=valid
+      .filter(item=>!punctuation(item))
+      .sort((a,b)=>b.confidence-a.confidence)
+
+    if(!fallback.length){
+      return valid
+        .filter(punctuation)
+        .sort((a,b)=>b.confidence-a.confidence)
+        .slice(0,1)
+        .map(item=>item.line)
+    }
+
+    const best=fallback[0]
+
+    if(characterCount(best)===1&&best.confidence<45){
+      return []
+    }
+
+    anchors=[best]
   }
 
   const selected=new Set(anchors)
@@ -602,17 +573,11 @@ function selectMainLines(lines){
     if(selected.has(item))continue
 
     const box=item.box
-    const height=box?.height||0
-
     if(!box)continue
 
-    const letters=(item.text.match(/\p{L}/gu)||[]).length
-    const digits=(item.text.match(/\p{N}/gu)||[]).length
+    const count=characterCount(item)
+    const isPunctuation=punctuation(item)
     const isDate=isDateOrTime(item.text)
-    const isPunctuation=/^[.…·•⋯]{1,20}$/.test(item.text)
-
-    if(item.confidence<15&&!isDate&&!isPunctuation)continue
-    if(height>0&&height<maxHeight*.20&&item.confidence<25&&!isDate&&!isPunctuation)continue
 
     const nearAnchor=anchors.some(anchor=>{
       const other=anchor.box
@@ -621,26 +586,43 @@ function selectMainLines(lines){
       const distance=lineDistance(box,other)
       const overlap=horizontalOverlap(box,other)
 
-      const verticalLimit=Math.max(
-        maxHeight*1.65,
-        other.height*1.8
-      )
+      if(isPunctuation){
+        return (
+          distance.vertical<=Math.max(maxHeight*.8,other.height)&&
+          distance.horizontal<=Math.max(other.width*.5,maxHeight*2)
+        )
+      }
 
-      const horizontalLimit=Math.max(
-        maxHeight*3,
-        other.width*.45
-      )
+      if(count===1){
+        return (
+          item.confidence>=85&&
+          distance.vertical<=Math.max(maxHeight*.45,other.height*.6)&&
+          (overlap>=.65||distance.horizontal<=maxHeight*.7)
+        )
+      }
 
       return (
-        distance.vertical<=verticalLimit&&
+        distance.vertical<=Math.max(maxHeight*1.1,other.height*1.3)&&
         (
           overlap>.18||
-          distance.horizontal<horizontalLimit
+          distance.horizontal<Math.max(maxHeight*2,other.width*.35)
         )
       )
     })
 
-    if(nearAnchor&&(letters+digits>=1||isDate||isPunctuation)){
+    if(isDate&&item.confidence>=15){
+      selected.add(item)
+      continue
+    }
+
+    if(isPunctuation&&nearAnchor){
+      selected.add(item)
+      continue
+    }
+
+    if(count===1&&!nearAnchor)continue
+
+    if(count>=2&&item.confidence>=15&&nearAnchor){
       selected.add(item)
     }
   }
@@ -666,13 +648,11 @@ function extractMainText(data){
 
   const selected=selectMainLines(lines)
 
-  const result=selected
+  return selected
     .map(line=>cleanOcrLine(line.text||''))
     .filter(Boolean)
     .join('\n')
-
-  // Si el filtro no encuentra nada, recupera el texto completo.
-  return cleanOcrText(result)||cleanOcrText(data?.text)||''
+    .trim()
 }
 
 /* PREPARACIÓN DE IMAGEN OCR */
