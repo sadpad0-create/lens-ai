@@ -1,22 +1,34 @@
 
 import { YOLO } from '@ultralytics/yolo'
+import {
+  AutoProcessor,
+  AutoModelForVision2Seq,
+  load_image
+} from '@huggingface/transformers'
 
-const MODEL_URL =
+import { translateText } from './lib'
+
+const YOLO_URL =
   'https://huggingface.co/unileon-robotics/YOLO26-ONNX/resolve/main/yolo26n.onnx'
 
-let modelPromise = null
+const VLM_ID = 'HuggingFaceTB/SmolVLM-256M-Instruct'
 
-async function getModel() {
-  if (!modelPromise) {
-    modelPromise = YOLO.load(MODEL_URL, {
+let detectorPromise = null
+let descriptionPromise = null
+
+/* YOLO26n — DETECCIÓN LOCAL EN CPU */
+
+async function getDetector() {
+  if (!detectorPromise) {
+    detectorPromise = YOLO.load(YOLO_URL, {
       device: 'cpu'
     }).catch(error => {
-      modelPromise = null
+      detectorPromise = null
       throw error
     })
   }
 
-  return modelPromise
+  return detectorPromise
 }
 
 export async function detectObjects(image) {
@@ -24,52 +36,153 @@ export async function detectObjects(image) {
     throw new Error('No se recibió ninguna imagen.')
   }
 
-  const model = await getModel()
-  const results = await model.predict(image)
+  const model = await getDetector()
+  const result = await model.predict(image)
 
-  const boxes = results?.boxes
+  const boxes = result?.boxes || []
 
-  if (!boxes) return []
+  return boxes
+    .map(box => ({
+      name: box.name || 'Objeto',
+      score: Number(box.conf || 0),
+      x1: Number(box.x1),
+      y1: Number(box.y1),
+      x2: Number(box.x2),
+      y2: Number(box.y2)
+    }))
+    .filter(item =>
+      item.name &&
+      item.score > 0 &&
+      [
+        item.x1,
+        item.y1,
+        item.x2,
+        item.y2
+      ].every(Number.isFinite)
+    )
+}
 
-  const count = boxes.length ?? boxes.data?.length ?? 0
-  const detections = []
+/* SMOLVLM — DESCRIPCIÓN DE IMAGEN */
 
-  for (let i = 0; i < count; i++) {
-    const box = boxes[i]
+async function getDescriptionModel(onProgress) {
+  if (!descriptionPromise) {
+    descriptionPromise = (async () => {
+      const processor = await AutoProcessor.from_pretrained(VLM_ID, {
+        progress_callback: onProgress
+      })
 
-    if (!box) continue
+      const model = await AutoModelForVision2Seq.from_pretrained(
+        VLM_ID,
+        {
+          dtype: {
+            embed_tokens: 'q8',
+            vision_encoder: 'q4',
+            decoder_model_merged: 'q4'
+          },
+          progress_callback: onProgress
+        }
+      )
 
-    detections.push({
-      name: box.name || box.class_name || 'Objeto',
-      score: Number(box.conf ?? box.confidence ?? 0),
-      x1: Number(box.x1 ?? 0),
-      y1: Number(box.y1 ?? 0),
-      x2: Number(box.x2 ?? 0),
-      y2: Number(box.y2 ?? 0)
+      return { processor, model }
+    })().catch(error => {
+      descriptionPromise = null
+      throw error
     })
   }
 
-  return detections.filter(item =>
-    Number.isFinite(item.score) &&
-    item.score > 0 &&
-    Number.isFinite(item.x1) &&
-    Number.isFinite(item.y1) &&
-    Number.isFinite(item.x2) &&
-    Number.isFinite(item.y2)
-  )
+  return descriptionPromise
 }
 
-export function closeAnalyzer() {
-  const model = modelPromise
-  modelPromise = null
+export async function describeImage(image, onProgress) {
+  if (!image) {
+    throw new Error('No se recibió ninguna imagen.')
+  }
 
-  if (!model) return
+  let instance
 
-  model.then(instance => {
-    if (typeof instance.close === 'function') {
-      instance.close()
-    } else if (typeof instance.dispose === 'function') {
-      instance.dispose()
+  try {
+    instance = await getDescriptionModel(onProgress)
+
+    const loadedImage = await load_image(image)
+
+    const messages = [{
+      role: 'user',
+      content: [
+        { type: 'image' },
+        {
+          type: 'text',
+          text:
+            'Describe this image in detail. ' +
+            'Identify the main objects, their appearance, ' +
+            'positions, actions, surroundings and relationships. ' +
+            'Be accurate. Do not invent details. ' +
+            'Write a natural, detailed description in English.'
+        }
+      ]
+    }]
+
+    const prompt = instance.processor.apply_chat_template(
+      messages,
+      { add_generation_prompt: true }
+    )
+
+    const inputs = await instance.processor(
+      prompt,
+      [loadedImage],
+      { do_image_splitting: false }
+    )
+
+    const output = await instance.model.generate({
+      ...inputs,
+      max_new_tokens: 220
+    })
+
+    const decoded = instance.processor.batch_decode(
+      output.slice(null, [inputs.input_ids.dims.at(-1), null]),
+      { skip_special_tokens: true }
+    )
+
+    const english = String(decoded?.[0] || '').trim()
+
+    if (!english) {
+      throw new Error('No se pudo generar la descripción.')
     }
-  }).catch(() => {})
+
+    const spanish = await translateText(
+      english,
+      'eng',
+      'spa',
+      onProgress
+    )
+
+    return spanish
+
+  } finally {
+    if (instance?.model) {
+      try {
+        await instance.model.dispose?.()
+      } catch {}
+    }
+
+    descriptionPromise = null
+  }
+}
+
+/* LIBERAR DETECTOR */
+
+export async function closeAnalyzer() {
+  const pending = detectorPromise
+  detectorPromise = null
+
+  if (!pending) return
+
+  try {
+    const model = await pending
+
+    if (typeof model.close === 'function') {
+      await model.close()
+    } else if (typeof model.dispose === 'function') {
+      await model.dispose()
+    }
+  } catch {}
 }
