@@ -165,7 +165,7 @@ async function getClassifier(onProgress) {
 
 // REDIMENSIONAR IMAGEN
 
-async function resizeForVision(image,maxSide=320) {
+async function resizeForVision(image,maxSide=256) {
   let bitmap = null
 
   try {
@@ -222,7 +222,7 @@ async function generateImageText(
   image,
   instruction,
   onProgress,
-  maxTokens=128,
+  maxTokens=32,
   resize=false
 ) {
   const {processor,model} =
@@ -233,7 +233,7 @@ async function generateImageText(
 
   try {
     if (resize) {
-      preparedImage = await resizeForVision(image,320)
+      preparedImage = await resizeForVision(image,256)
       temporaryUrl = preparedImage !== image
     }
 
@@ -262,8 +262,6 @@ async function generateImageText(
 
     onProgress?.({status:'generating'})
 
-    await new Promise(resolve => setTimeout(resolve,50))
-
     const output = await model.generate({
       ...inputs,
       max_new_tokens:maxTokens,
@@ -275,7 +273,7 @@ async function generateImageText(
       {skip_special_tokens:true}
     )
 
-    return decoded?.[0] || ''
+    return (decoded?.[0] || '').trim()
 
   } finally {
     if (temporaryUrl) {
@@ -288,24 +286,21 @@ async function generateImageText(
 
 export async function describeImage(image,onProgress) {
   const prompt = `
-Describe the visible environment and surroundings in this photograph.
+Describe this photograph in Spanish using 10 to 15 words.
 
-Mention only details that can actually be seen:
-- Background and scenery.
-- Visible colors and lighting.
-- Nearby vegetation and surroundings.
-- General setting, such as indoors or outdoors.
+Mention the main visible objects, animals or people,
+their quantity when clear, their activity and surroundings.
 
-Do not invent objects, animals, buildings, vehicles or other details.
-Do not guess things that are not clearly visible.
-Use a short, natural description.
+Use natural, simple language.
+Do not invent details or repeat information.
+Do not write a long explanation.
 `
 
   const text = await generateImageText(
     image,
     prompt,
     onProgress,
-    120,
+    32,
     true
   )
 
