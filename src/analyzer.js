@@ -255,27 +255,23 @@ Do not invent details.
 // Opciones de identificación para MobileCLIP
 const CANDIDATES = [
   // Plantas
-  {label: 'a plant', name: 'Planta', category: 'Planta'},
-  {label: 'a flowering plant', name: 'Planta con flores', category: 'Planta'},
-  {label: 'a tree', name: 'Árbol', category: 'Planta'},
+  {label: 'a potato plant', name: 'Papa', category: 'Planta'},
+  {label: 'a quinoa plant', name: 'Quinua', category: 'Planta'},
+  {label: 'a corn plant', name: 'Maíz', category: 'Planta'},
+  {label: 'a cacao tree', name: 'Cacao', category: 'Planta'},
+  {label: 'a coffee plant', name: 'Café', category: 'Planta'},
+  {label: 'a banana plant', name: 'Plátano', category: 'Planta'},
+  {label: 'an avocado tree', name: 'Palta', category: 'Planta'},
+  {label: 'a tomato plant', name: 'Tomate', category: 'Planta'},
+  {label: 'an orchid', name: 'Orquídea', category: 'Planta'},
   {label: 'a cactus', name: 'Cactus', category: 'Planta'},
   {label: 'a fern', name: 'Helecho', category: 'Planta'},
   {label: 'a sunflower', name: 'Girasol', category: 'Planta'},
   {label: 'a rose', name: 'Rosa', category: 'Planta'},
-  {label: 'an orchid', name: 'Orquídea', category: 'Planta'},
-  {label: 'a corn plant', name: 'Maíz', category: 'Planta'},
-  {label: 'a potato plant', name: 'Papa', category: 'Planta'},
-  {label: 'a quinoa plant', name: 'Quinua', category: 'Planta'},
-  {label: 'a cacao tree', name: 'Cacao', category: 'Planta'},
-  {label: 'a coffee plant', name: 'Café', category: 'Planta'},
-  {label: 'a banana plant', name: 'Plátano', category: 'Planta'},
-  {label: 'a tomato plant', name: 'Tomate', category: 'Planta'},
-  {label: 'an avocado tree', name: 'Palta', category: 'Planta'},
-  {label: 'a leaf', name: 'Hoja', category: 'Planta'},
-  {label: 'a mushroom', name: 'Hongo', category: 'Planta'},
+  {label: 'an eucalyptus tree', name: 'Eucalipto', category: 'Planta'},
+  {label: 'a pine tree', name: 'Pino', category: 'Planta'},
 
   // Animales
-  {label: 'an animal', name: 'Animal', category: 'Animal'},
   {label: 'a domestic cat', name: 'Gato', category: 'Animal'},
   {label: 'a domestic dog', name: 'Perro', category: 'Animal'},
   {label: 'a cow', name: 'Vaca', category: 'Animal'},
@@ -288,8 +284,6 @@ const CANDIDATES = [
   {label: 'a frog', name: 'Rana', category: 'Animal'},
   {label: 'a snake', name: 'Serpiente', category: 'Animal'},
   {label: 'a turtle', name: 'Tortuga', category: 'Animal'},
-  {label: 'a bird', name: 'Ave', category: 'Animal'},
-  {label: 'a butterfly', name: 'Mariposa', category: 'Insecto'},
   {label: 'a llama', name: 'Llama', category: 'Animal'},
   {label: 'an alpaca', name: 'Alpaca', category: 'Animal'},
   {label: 'a vicuna', name: 'Vicuña', category: 'Animal'},
@@ -301,7 +295,7 @@ const CANDIDATES = [
   {label: 'a pink river dolphin', name: 'Delfín rosado', category: 'Animal'},
 
   // Insectos
-  {label: 'an insect', name: 'Insecto', category: 'Insecto'},
+  {label: 'a butterfly', name: 'Mariposa', category: 'Insecto'},
   {label: 'a bee', name: 'Abeja', category: 'Insecto'},
   {label: 'an ant', name: 'Hormiga', category: 'Insecto'},
   {label: 'a dragonfly', name: 'Libélula', category: 'Insecto'},
@@ -311,6 +305,8 @@ const CANDIDATES = [
   {label: 'a beetle', name: 'Escarabajo', category: 'Insecto'},
   {label: 'a moth', name: 'Polilla', category: 'Insecto'},
   {label: 'a praying mantis', name: 'Mantis', category: 'Insecto'},
+  {label: 'a wasp', name: 'Avispa', category: 'Insecto'},
+  {label: 'a cricket', name: 'Grillo', category: 'Insecto'},
 
   // Objetos
   {label: 'a smartphone', name: 'Teléfono', category: 'Objeto'},
@@ -324,7 +320,10 @@ const CANDIDATES = [
   {label: 'a backpack', name: 'Mochila', category: 'Objeto'},
   {label: 'a shoe', name: 'Zapato', category: 'Objeto'},
   {label: 'a table', name: 'Mesa', category: 'Objeto'},
-  {label: 'a camera', name: 'Cámara', category: 'Objeto'}
+  {label: 'a camera', name: 'Cámara', category: 'Objeto'},
+  {label: 'a television', name: 'Televisor', category: 'Objeto'},
+  {label: 'a clock', name: 'Reloj', category: 'Objeto'},
+  {label: 'a key', name: 'Llave', category: 'Objeto'}
 ]
 
 const CANDIDATE_MAP = new Map(
@@ -390,7 +389,7 @@ export async function identifyImage(image, onProgress) {
     diet: UNKNOWN,
     behavior: UNKNOWN,
     characteristics:
-      `Coincidencia relativa del modelo: ${Math.round(best.score * 100)}%.`,
+      `Puntuación relativa: ${Math.round(best.score * 100)}%.`,
     care: UNKNOWN,
     description: alternatives
       ? `Otras posibilidades: ${alternatives}.`
