@@ -226,6 +226,9 @@ export async function inventory(){
 export async function wipeData(){
   await db.clear()
 
+  // Cerrar el traductor antes de limpiar recursos
+  await closeTranslator()
+
   for(const n of await window.caches?.keys()||[]){
     if(n==='lens-models'||n==='lens-hf'){
       await caches.delete(n)
@@ -237,6 +240,13 @@ export async function wipeData(){
 
     for(const r of await c.keys()){
       if(['fast','high'].some(q=>r.url.includes(clsId(q)+'/'))){
+        await c.delete(r)
+      }
+
+      if(
+        r.url.includes('opus-mt-es-en')||
+        r.url.includes('opus-mt-en-es')
+      ){
         await c.delete(r)
       }
     }
@@ -422,6 +432,77 @@ export async function loadClassifier(quality,onProgress){
   }
 }
 
+/* --------------------------------
+   IMAGE SCANNER - OCR MEJORADO
+--------------------------------- */
+
+function cleanOcrText(value){
+  return String(value||'')
+    .replace(/\r/g,'')
+    .replace(/[^\p{L}\p{N}\p{M}\p{P}\p{S}\s]/gu,' ')
+    .replace(/[^\S\n]+/g,' ')
+    .replace(/[ \t]*\n[ \t]*/g,'\n')
+    .replace(/\n{3,}/g,'\n\n')
+    .replace(/([^\p{L}\p{N}\p{M}])\1{3,}/gu,'')
+    .trim()
+}
+
+async function sourceHeight(src){
+  if(typeof src!=='string'){
+    return src?.naturalHeight||src?.videoHeight||0
+  }
+
+  return new Promise(resolve=>{
+    const image=new Image()
+
+    image.onload=()=>resolve(image.naturalHeight)
+    image.onerror=()=>resolve(0)
+    image.src=src
+  })
+}
+
+function extractMainText(data,height){
+  const lines=data.lines||[]
+
+  if(!lines.length){
+    return cleanOcrText(data.text)
+  }
+
+  const valid=lines.filter(line=>{
+    const confidence=Number(line.confidence??0)
+    const box=line.bbox||{}
+    const lineHeight=(box.y1||0)-(box.y0||0)
+
+    // Elimina fragmentos de confianza muy baja
+    if(confidence<38)return false
+
+    // Ignora texto extremadamente pequeño
+    if(height&&lineHeight>0&&lineHeight<height*.011){
+      return false
+    }
+
+    const text=String(line.text||'').trim()
+
+    if(!text)return false
+
+    // Evita cadenas formadas casi exclusivamente por símbolos
+    const letters=(text.match(/[\p{L}\p{N}]/gu)||[]).length
+
+    if(letters<1)return false
+
+    if(letters/text.length<.25)return false
+
+    return true
+  })
+
+  const result=valid
+    .map(line=>String(line.text||'').trim())
+    .filter(Boolean)
+    .join('\n')
+
+  return cleanOcrText(result||data.text)
+}
+
 export async function loadOcr(lang,onPct){
   const id='ocr:'+lang
 
@@ -436,8 +517,21 @@ export async function loadOcr(lang,onPct){
     const {createWorker}=await import('tesseract.js')
 
     const w=await createWorker(lang,1,{
-      logger:m=>m.status==='recognizing text'&&
-        onPct?.(Math.round(m.progress*100))
+      logger:m=>{
+        if(m.status==='recognizing text'){
+          onPct?.(Math.round(m.progress*100))
+        }
+
+        if(m.status==='loading language model'){
+          onPct?.(Math.round((m.progress||0)*100))
+        }
+      }
+    })
+
+    // Prioriza bloques de texto y conserva espacios
+    await w.setParameters({
+      preserve_interword_spaces:'1',
+      tessedit_pageseg_mode:'6'
     })
 
     mem(id,1)
@@ -449,9 +543,36 @@ export async function loadOcr(lang,onPct){
         if(closed)throw new Error('OCR worker is closed')
 
         const {data}=await w.recognize(src)
-        setStatus(id,{ok:true})
+        const height=await sourceHeight(src)
 
-        return data.text.trim()
+        const result=extractMainText(data,height)
+
+        setStatus(id,{
+          ok:true,
+          error:false
+        })
+
+        return result
+      },
+
+      readDetailed:async src=>{
+        if(closed)throw new Error('OCR worker is closed')
+
+        const {data}=await w.recognize(src)
+        const height=await sourceHeight(src)
+
+        const result=extractMainText(data,height)
+
+        setStatus(id,{
+          ok:true,
+          error:false
+        })
+
+        return {
+          text:result,
+          confidence:data.confidence||0,
+          words:data.words||[]
+        }
       },
 
       close:async()=>{
@@ -470,6 +591,280 @@ export async function loadOcr(lang,onPct){
     throw e
   }
 }
+
+/* --------------------------------
+   DETECCIÓN BÁSICA DE IDIOMA
+--------------------------------- */
+
+const languageWords={
+  spa:[
+    'el','la','los','las','de','que','y','en','un','una',
+    'por','para','con','como','pero','muy','está','son'
+  ],
+  eng:[
+    'the','and','that','this','you','your','with','for',
+    'are','was','have','from','what','when','how','not'
+  ],
+  por:[
+    'não','uma','para','com','que','você','como','está',
+    'são','por','mais','mas','dos','das','uma'
+  ],
+  fra:[
+    'les','des','une','dans','pour','avec','est','sont',
+    'vous','que','qui','pas','sur','mais'
+  ]
+}
+
+export function detectLanguage(text){
+  const value=String(text||'').toLowerCase()
+
+  if(!value.trim()){
+    return {
+      language:'unknown',
+      confidence:0
+    }
+  }
+
+  // Caracteres especialmente frecuentes en español
+  if(/[¿¡ñáéíóúü]/i.test(value)){
+    return {
+      language:'spa',
+      confidence:.85
+    }
+  }
+
+  if(/[ãõç]/i.test(value)){
+    return {
+      language:'por',
+      confidence:.8
+    }
+  }
+
+  if(/[àâæêëîïôœùûÿ]/i.test(value)){
+    return {
+      language:'fra',
+      confidence:.8
+    }
+  }
+
+  const words=value.match(/\p{L}+/gu)||[]
+  const scores={spa:0,eng:0,por:0,fra:0}
+
+  for(const word of words){
+    for(const lang in languageWords){
+      if(languageWords[lang].includes(word)){
+        scores[lang]++
+      }
+    }
+  }
+
+  const ranked=Object.entries(scores)
+    .sort((a,b)=>b[1]-a[1])
+
+  const total=ranked.reduce((sum,item)=>sum+item[1],0)
+
+  if(!total){
+    return {
+      language:'unknown',
+      confidence:0
+    }
+  }
+
+  return {
+    language:ranked[0][0],
+    confidence:ranked[0][1]/total
+  }
+}
+
+/* --------------------------------
+   TRADUCCIÓN LOCAL ESPAÑOL - INGLÉS
+--------------------------------- */
+
+const TRANSLATION_MODELS={
+  'spa-eng':'Xenova/opus-mt-es-en',
+  'eng-spa':'Xenova/opus-mt-en-es'
+}
+
+let translatorInstance=null
+let translatorModel=''
+let translatorLoading=null
+let translatorBusy=Promise.resolve()
+
+async function releaseTranslator(){
+  if(!translatorInstance)return
+
+  const instance=translatorInstance
+
+  translatorInstance=null
+  translatorModel=''
+
+  try{
+    await instance.dispose()
+  }catch{}
+}
+
+async function loadTranslator(pair,onProgress){
+  const model=TRANSLATION_MODELS[pair]
+
+  if(!model){
+    throw new Error('Este par de idiomas todavía no está disponible.')
+  }
+
+  if(translatorInstance&&translatorModel===model){
+    return translatorInstance
+  }
+
+  if(translatorLoading){
+    await translatorLoading.catch(()=>{})
+  }
+
+  if(translatorInstance&&translatorModel!==model){
+    await releaseTranslator()
+  }
+
+  const id='translation:'+pair
+
+  translatorLoading=(async()=>{
+    setStatus(id,{
+      phase:'downloading',
+      progress:0,
+      error:false
+    })
+
+    const {pipeline,env}=await import('@huggingface/transformers')
+
+    env.allowRemoteModels=true
+    env.useBrowserCache=true
+    env.useCustomCache=false
+
+    const instance=await pipeline(
+      'translation',
+      model,
+      {
+        dtype:'q8',
+
+        progress_callback:info=>{
+          if(info.status==='download'||info.status==='initiate'){
+            setStatus(id,{phase:'downloading'})
+          }
+
+          if(info.status==='progress'){
+            const progress=Math.round(info.progress||0)
+
+            setStatus(id,{
+              phase:'downloading',
+              progress
+            })
+
+            onProgress?.(progress)
+          }
+
+          if(info.status==='ready'){
+            setStatus(id,{
+              phase:'loading',
+              progress:100
+            })
+
+            onProgress?.(100)
+          }
+        }
+      }
+    )
+
+    translatorInstance=instance
+    translatorModel=model
+
+    setStatus(id,{
+      phase:null,
+      ok:true,
+      error:false,
+      progress:100
+    })
+
+    return instance
+  })()
+
+  try{
+    return await translatorLoading
+  }catch(e){
+    setStatus(id,{
+      phase:null,
+      error:true
+    })
+
+    throw e
+  }finally{
+    translatorLoading=null
+  }
+}
+
+export async function translateText(text,source,target,onProgress){
+  const input=String(text||'').trim()
+
+  if(!input)return ''
+
+  if(source===target)return input
+
+  const pair=`${source}-${target}`
+
+  if(!TRANSLATION_MODELS[pair]){
+    throw new Error('Traducción todavía no disponible para este idioma.')
+  }
+
+  // Evita cargar dos modelos o ejecutar traducciones a la vez
+  const previous=translatorBusy
+
+  let finish
+
+  translatorBusy=new Promise(resolve=>{
+    finish=resolve
+  })
+
+  await previous
+
+  try{
+    const instance=await loadTranslator(pair,onProgress)
+
+    // Procesar párrafos por separado para reducir el uso de memoria
+    const paragraphs=input.split(/\n+/)
+    const translated=[]
+
+    for(const paragraph of paragraphs){
+      const part=paragraph.trim()
+
+      if(!part){
+        translated.push('')
+        continue
+      }
+
+      const result=await instance(part,{
+        max_new_tokens:256
+      })
+
+      translated.push(
+        result?.[0]?.translation_text?.trim()||part
+      )
+    }
+
+    return translated.join('\n')
+  }finally{
+    finish()
+  }
+}
+
+export async function closeTranslator(){
+  if(translatorLoading){
+    await translatorLoading.catch(()=>{})
+  }
+
+  await translatorBusy.catch(()=>{})
+
+  await releaseTranslator()
+}
+
+/* --------------------------------
+   VERIFICACIÓN DE MODELOS
+--------------------------------- */
 
 export async function verify(id){
   const c=document.createElement('canvas')
