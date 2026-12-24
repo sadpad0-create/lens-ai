@@ -530,7 +530,58 @@ export function Analyzer(){
 
       if(id!==run.current)return
 
-      setObjects(detections)
+      const imageWidth=img.current.naturalWidth
+      const imageHeight=img.current.naturalHeight
+      const imageArea=imageWidth*imageHeight
+
+      const filtered=Array.from(detections||[])
+        .map(o=>({
+          ...o,
+          score:Number(o.score),
+          x1:Number(o.x1),
+          y1:Number(o.y1),
+          x2:Number(o.x2),
+          y2:Number(o.y2)
+        }))
+        .filter(o=>{
+          if(
+            !o.name||
+            !Number.isFinite(o.score)||
+            !Number.isFinite(o.x1)||
+            !Number.isFinite(o.y1)||
+            !Number.isFinite(o.x2)||
+            !Number.isFinite(o.y2)
+          )return false
+
+          if(o.score<0.45)return false
+
+          const x1=Math.max(0,Math.min(imageWidth,o.x1))
+          const y1=Math.max(0,Math.min(imageHeight,o.y1))
+          const x2=Math.max(0,Math.min(imageWidth,o.x2))
+          const y2=Math.max(0,Math.min(imageHeight,o.y2))
+
+          const boxWidth=x2-x1
+          const boxHeight=y2-y1
+
+          if(boxWidth<=0||boxHeight<=0)return false
+
+          const area=boxWidth*boxHeight
+
+          if(area/imageArea<0.005)return false
+
+          return true
+        })
+        .map(o=>({
+          ...o,
+          x1:Math.max(0,Math.min(imageWidth,o.x1)),
+          y1:Math.max(0,Math.min(imageHeight,o.y1)),
+          x2:Math.max(0,Math.min(imageWidth,o.x2)),
+          y2:Math.max(0,Math.min(imageHeight,o.y2))
+        }))
+        .sort((a,b)=>b.score-a.score)
+        .slice(0,3)
+
+      setObjects(filtered)
 
       await closeAnalyzer()
 
@@ -555,8 +606,11 @@ export function Analyzer(){
 
       const summary=[
         'OBJETOS:',
-        ...detections.map(o=>
-          `${o.name}: ${(o.score*100).toFixed(1)}%`
+        ...(filtered.length
+          ?filtered.map(o=>
+            `${o.name}: ${(o.score*100).toFixed(1)}%`
+          )
+          :['No se detectaron objetos con suficiente confianza.']
         ),
         '',
         'DESCRIPCIÓN:',
