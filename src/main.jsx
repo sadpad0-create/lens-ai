@@ -4,6 +4,7 @@ import {createRoot} from 'react-dom/client'
 import {House,ScanEye,ScanText,Hand,Image,FlaskConical,History as Hist,Settings as Cog} from 'lucide-react'
 import {App,db} from './lib'
 import Live from './camera'
+import Vision from './vision'
 import {Home,Scanner,Analyzer,Lab,History,Settings,Notice} from './pages'
 import './styles.css'
 
@@ -61,7 +62,6 @@ function Root(){
     }
 
     try{
-      // Crear una salida de audio compartida una sola vez
       if(!ctx.masterBus){
         const compressor=ctx.createDynamicsCompressor()
         const master=ctx.createGain()
@@ -111,7 +111,6 @@ function Root(){
         const gain=ctx.createGain()
         const harmonicGain=ctx.createGain()
 
-        // Tono principal líquido
         osc.type='sine'
         osc.frequency.setValueAtTime(note.f*1.18,start)
         osc.frequency.exponentialRampToValueAtTime(
@@ -123,7 +122,6 @@ function Root(){
           start+note.d
         )
 
-        // Armónico musical
         harmonic.type='sine'
         harmonic.frequency.setValueAtTime(note.f*2.02,start)
         harmonic.frequency.exponentialRampToValueAtTime(
@@ -131,7 +129,6 @@ function Root(){
           start+note.d
         )
 
-        // Filtro suave
         filter.type='lowpass'
         filter.frequency.setValueAtTime(2600,start)
         filter.frequency.exponentialRampToValueAtTime(
@@ -140,7 +137,6 @@ function Root(){
         )
         filter.Q.value=.65
 
-        // Volumen principal reforzado
         gain.gain.setValueAtTime(.0001,start)
         gain.gain.exponentialRampToValueAtTime(
           note.v*2.2,
@@ -151,7 +147,6 @@ function Root(){
           start+note.d
         )
 
-        // Volumen de armónicos reforzado
         harmonicGain.gain.setValueAtTime(.0001,start)
         harmonicGain.gain.exponentialRampToValueAtTime(
           note.v*.352,
@@ -162,7 +157,6 @@ function Root(){
           start+note.d*.75
         )
 
-        // Enviar ambos sonidos al compresor
         osc.connect(gain)
         harmonic.connect(harmonicGain)
         gain.connect(filter)
@@ -190,7 +184,7 @@ function Root(){
   },[refresh,t,playSound])
 
   const tools=useMemo(()=>[
-    ['vision','Vision AI',ScanEye,t('Detecta objetos en vivo','Live object detection')],
+    ['vision','Vision AI',ScanEye,t('Identifica plantas, animales y objetos desde una foto','Identify plants, animals and objects from a photo')],
     ['scanner','Image Scanner',ScanText,t('Extrae texto de fotos','Extract text from photos')],
     ['gestures','Gesture AI',Hand,t('Reconoce manos y gestos','Hand and gesture recognition')],
     ['analyzer','Image Analyzer',Image,t('Clasifica imágenes','Classify images')],
@@ -423,7 +417,7 @@ function Root(){
 
   const view=useMemo(()=>({
     home:<Home tools={tools} history={history}/>,
-    vision:<Live key="o" kind="objects"/>,
+    vision:<Vision/>,
     scanner:<Scanner/>,
     analyzer:<Analyzer/>,
     lab:<Lab/>,
@@ -590,8 +584,14 @@ function Root(){
 
         {!online&&<p className="error" role="status">{t('Sin conexión','Offline')}</p>}
 
-        {{vision:'objects',gestures:'gestures',analyzer:'classifier:'+cfg.quality}[id]&&
-          <Notice id={{vision:'objects',gestures:'gestures',analyzer:'classifier:'+cfg.quality}[id]}/>
+        {{
+          gestures:'gestures',
+          analyzer:'classifier:'+cfg.quality
+        }[id]&&
+          <Notice id={{
+            gestures:'gestures',
+            analyzer:'classifier:'+cfg.quality
+          }[id]}/>
         }
 
         {view[id]}
