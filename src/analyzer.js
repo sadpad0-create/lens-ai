@@ -69,23 +69,38 @@ export async function detectObjects(image) {
 async function getDescriptionModel(onProgress) {
   if (!descriptionPromise) {
     descriptionPromise = (async () => {
-      const processor = await AutoProcessor.from_pretrained(
-        VLM_ID,
-        {progress_callback: onProgress}
-      )
+      let processor
+      let model
 
-      const model = await AutoModelForVision2Seq.from_pretrained(
-        VLM_ID,
-        {
-          device: 'wasm',
-          dtype: {
-            embed_tokens: 'q8',
-            vision_encoder: 'q4',
-            decoder_model_merged: 'q4'
-          },
-          progress_callback: onProgress
-        }
-      )
+      try {
+        processor = await AutoProcessor.from_pretrained(
+          VLM_ID,
+          {progress_callback: onProgress}
+        )
+      } catch (error) {
+        throw new Error(
+          `Error cargando el procesador SmolVLM: ${error.message}`
+        )
+      }
+
+      try {
+        model = await AutoModelForVision2Seq.from_pretrained(
+          VLM_ID,
+          {
+            device: 'wasm',
+            dtype: {
+              embed_tokens: 'q8',
+              vision_encoder: 'q4',
+              decoder_model_merged: 'q4'
+            },
+            progress_callback: onProgress
+          }
+        )
+      } catch (error) {
+        throw new Error(
+          `Error cargando el modelo SmolVLM: ${error.message}`
+        )
+      }
 
       return {processor, model}
     })().catch(error => {
