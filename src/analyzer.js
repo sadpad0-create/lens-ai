@@ -22,6 +22,7 @@ const YOLO_CACHE = 'lens-analyzer'
 let classifier = null
 let classifierPromise = null
 let candidateEmbeddingsPromise = null
+let dogBreedEmbeddingsPromise = null
 
 let yoloModel = null
 let yoloPromise = null
@@ -410,6 +411,98 @@ async function getCandidateEmbeddings(models) {
   }
 
   return candidateEmbeddingsPromise
+}
+
+// =====================================
+// MOBILECLIP: IDENTIFICACIÓN DE RAZAS
+// =====================================
+
+const DOG_BREEDS = [
+  {label:'a Labrador Retriever dog',name:'Labrador Retriever'},
+  {label:'a Golden Retriever dog',name:'Golden Retriever'},
+  {label:'a German Shepherd dog',name:'Pastor alemán'},
+  {label:'a French Bulldog dog',name:'Bulldog francés'},
+  {label:'an English Bulldog dog',name:'Bulldog inglés'},
+  {label:'a Poodle dog',name:'Caniche (Poodle)'},
+  {label:'a Chihuahua dog',name:'Chihuahua'},
+  {label:'a Dachshund dog',name:'Perro salchicha (Dachshund)'},
+  {label:'a Beagle dog',name:'Beagle'},
+  {label:'a Rottweiler dog',name:'Rottweiler'},
+  {label:'a Siberian Husky dog',name:'Husky siberiano'},
+  {label:'a Pomeranian dog',name:'Pomerania'},
+  {label:'a Shih Tzu dog',name:'Shih Tzu'},
+  {label:'a Yorkshire Terrier dog',name:'Yorkshire Terrier'},
+  {label:'a Boxer dog',name:'Bóxer'},
+  {label:'a Border Collie dog',name:'Border Collie'},
+  {label:'an Australian Shepherd dog',name:'Pastor australiano'},
+  {label:'a Doberman Pinscher dog',name:'Dóberman'},
+  {label:'a Great Dane dog',name:'Gran danés'},
+  {label:'a Cocker Spaniel dog',name:'Cocker Spaniel'},
+  {label:'a Maltese dog',name:'Bichón maltés'},
+  {label:'a Pug dog',name:'Pug (Carlino)'},
+  {label:'a mixed breed dog',name:'Perro mestizo'}
+]
+
+async function getDogBreedEmbeddings(models) {
+  if (!dogBreedEmbeddingsPromise) {
+    dogBreedEmbeddingsPromise = (async () => {
+      const inputs = models.tokenizer(
+        DOG_BREEDS.map(item => item.label),
+        {
+          padding:'max_length',
+          truncation:true
+        }
+      )
+
+      const output = await models.textModel(inputs)
+
+      return output.text_embeds
+        .normalize()
+        .tolist()
+    })().catch(error => {
+      dogBreedEmbeddingsPromise = null
+      throw error
+    })
+  }
+
+  return dogBreedEmbeddingsPromise
+}
+
+async function identifyDogBreed(image,onProgress) {
+  const models = await getClassifier(onProgress)
+  const embeddings = await getDogBreedEmbeddings(models)
+
+  const inputImage = await RawImage.read(image)
+  const imageInputs = await models.processor(inputImage)
+  const output = await models.visionModel(imageInputs)
+
+  const vectors = output.image_embeds.normalize().tolist()
+
+  if (!vectors?.length) {
+    return null
+  }
+
+  const scores = softmax(
+    embeddings.map(vector =>
+      100 * dot(vectors[0],vector)
+    )
+  )
+
+  const predictions = scores
+    .map((score,index) => ({
+      name:DOG_BREEDS[index].name,
+      score
+    }))
+    .sort((a,b) => b.score-a.score)
+
+  if (!predictions.length) {
+    return null
+  }
+
+  return {
+    name:predictions[0].name,
+    alternatives:predictions.slice(1,3).map(item=>item.name)
+  }
 }
 
 // =====================================
@@ -1135,6 +1228,17 @@ export async function analyzeVisionImage(image,onProgress) {
   // MobileCLIP realiza la identificación principal.
   const result = await identifyImage(image,onProgress)
 
+  // Si se identifica un perro, se estima su posible raza.
+  let dogBreed = null
+
+  if (result.category === 'Animal' && result.name === 'Perro') {
+    try {
+      dogBreed = await identifyDogBreed(image,onProgress)
+    } catch (error) {
+      console.warn('No se pudo estimar la raza:',error)
+    }
+  }
+
   const imageElement = await loadVisionImage(image)
 
   // YOLO detecta elementos y personas.
@@ -1213,7 +1317,11 @@ export async function analyzeVisionImage(image,onProgress) {
       : objectFunction,
 
     breed:result.name === 'Perro'
-      ? 'Raza no identificada con precisión'
+      ? dogBreed
+        ? `Posible raza: ${dogBreed.name}${dogBreed.alternatives.length
+            ? `. Otras posibilidades: ${dogBreed.alternatives.join(', ')}`
+            : ''}`
+        : 'Raza no identificada'
       : 'Solo en perros',
 
     confidence,
@@ -1297,5 +1405,6 @@ export async function closeAnalyzer() {
     classifier = null
     classifierPromise = null
     candidateEmbeddingsPromise = null
+    dogBreedEmbeddingsPromise = null
   })
 }
