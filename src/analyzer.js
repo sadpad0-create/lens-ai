@@ -70,6 +70,99 @@ async function releaseYoloModel() {
 }
 
 // =====================================
+// DESCARGA YOLO CON PROGRESO REAL
+// =====================================
+
+async function downloadYoloModel(onProgress) {
+  const response = await fetch(YOLO_URL)
+
+  if (!response.ok) {
+    throw new Error(
+      `No se pudo descargar YOLO. HTTP ${response.status}`
+    )
+  }
+
+  const total = Number(response.headers.get('content-length')) || 0
+
+  if (!response.body) {
+    const blob = await response.blob()
+
+    if (blob.size < 1000000) {
+      throw new Error('El archivo YOLO descargado parece incompleto.')
+    }
+
+    onProgress?.({
+      status:'download',
+      progress:100
+    })
+
+    return blob
+  }
+
+  const reader = response.body.getReader()
+  const chunks = []
+  let received = 0
+
+  try {
+    while (true) {
+      const {done,value} = await reader.read()
+
+      if (done) break
+
+      chunks.push(value)
+      received += value.length
+
+      if (total > 0) {
+        onProgress?.({
+          status:'download',
+          progress:Math.min(
+            99,
+            Math.round(received/total*100)
+          )
+        })
+      } else {
+        onProgress?.({
+          status:'download'
+        })
+      }
+    }
+  } finally {
+    reader.releaseLock()
+  }
+
+  const blob = new Blob(chunks,{
+    type:'application/octet-stream'
+  })
+
+  if (blob.size < 1000000) {
+    throw new Error(
+      'El archivo YOLO descargado está incompleto o no es válido.'
+    )
+  }
+
+  onProgress?.({
+    status:'download',
+    progress:100
+  })
+
+  return blob
+}
+
+// =====================================
+// CARGAR YOLO DESDE BLOB
+// =====================================
+
+async function loadYoloBlob(blob) {
+  if (!(blob instanceof Blob) || blob.size < 1000000) {
+    throw new Error('El archivo del modelo YOLO no es válido.')
+  }
+
+  return YOLO.load(blob,{
+    device:'cpu'
+  })
+}
+
+// =====================================
 // YOLO: CARGA CON CACHÉ PERSISTENTE
 // =====================================
 
@@ -78,41 +171,79 @@ async function getYoloModel(onProgress) {
 
   if (!yoloPromise) {
     yoloPromise = (async () => {
-      let objectUrl = null
+      const cache = await caches.open(YOLO_CACHE)
 
-      try {
-        const cache = await caches.open(YOLO_CACHE)
-        let response = await cache.match(YOLO_URL)
+      let cachedResponse = await cache.match(YOLO_URL)
+      let model = null
 
-        if (!response) {
-          onProgress?.({status:'download'})
-          response = await fetch(YOLO_URL)
+      // Primero intenta utilizar el modelo guardado.
+      if (cachedResponse) {
+        try {
+          const cachedBlob = await cachedResponse.blob()
 
-          if (!response.ok) {
-            throw new Error('HTTP '+response.status)
-          }
+          model = await loadYoloBlob(cachedBlob)
 
-          await cache.put(YOLO_URL,response.clone())
+          yoloModel = model
+
+          onProgress?.({
+            status:'loading'
+          })
+
+          return model
+
+        } catch (error) {
+          console.warn(
+            'La copia guardada de YOLO no pudo cargarse. Se descargará nuevamente.',
+            error
+          )
+
+          await cache.delete(YOLO_URL)
+          cachedResponse = null
         }
+      }
 
-        onProgress?.({status:'loading'})
-
-        const blob = await response.blob()
-        objectUrl = URL.createObjectURL(blob)
-
-        const model = await YOLO.load(objectUrl,{
-          device:'cpu'
+      // Descarga una copia nueva si no existe una válida.
+      try {
+        onProgress?.({
+          status:'download',
+          progress:0
         })
 
+        const blob = await downloadYoloModel(onProgress)
+
+        onProgress?.({
+          status:'loading'
+        })
+
+        model = await loadYoloBlob(blob)
+
+        // Guardar únicamente después de cargar correctamente.
+        try {
+          await cache.put(
+            YOLO_URL,
+            new Response(blob,{
+              headers:{
+                'Content-Type':'application/octet-stream'
+              }
+            })
+          )
+        } catch (error) {
+          console.warn(
+            'No se pudo guardar YOLO en la caché:',
+            error
+          )
+        }
+
         yoloModel = model
+
         return model
 
       } catch (error) {
+        await disposeResource(model)
+
         throw new Error(
-          `No se pudo cargar YOLO: ${error.message}`
+          `No se pudo cargar YOLO: ${error?.message||error}`
         )
-      } finally {
-        if (objectUrl) URL.revokeObjectURL(objectUrl)
       }
     })().catch(error => {
       yoloPromise = null
@@ -605,20 +736,38 @@ export async function preloadAnalyzerModel(id,onProgress) {
 
     if (id === 'analyzer:yolo26n') {
       try {
-        report({status:'loading'})
+        report({
+          status:'loading'
+        })
+
         await getYoloModel(report)
-        report({status:'ready',progress:100})
+
+        report({
+          status:'ready',
+          progress:100
+        })
+
         return true
+
       } finally {
         await releaseYoloModel()
       }
     }
 
     if (id === 'analyzer:mobileclip') {
-      report({status:'loading'})
+      report({
+        status:'loading'
+      })
+
       const models = await getClassifier(report)
+
       await getCandidateEmbeddings(models)
-      report({status:'ready',progress:100})
+
+      report({
+        status:'ready',
+        progress:100
+      })
+
       return true
     }
 
