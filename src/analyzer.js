@@ -26,7 +26,7 @@ let yoloModel=null
 let yoloPromise=null
 let analyzerQueue=Promise.resolve()
 
-// Modelos preparados desde AI Lab
+// Modelos preparados exclusivamente desde AI Lab
 let mobileclipReady=false
 let yoloReady=false
 
@@ -69,7 +69,7 @@ async function releaseYoloModel(){
 }
 
 // =====================================
-// DESCARGA YOLO
+// DESCARGA YOLO: SOLO AI LAB
 // =====================================
 
 async function downloadYoloModel(onProgress){
@@ -193,7 +193,7 @@ async function getYoloModel(onProgress){
 }
 
 // =====================================
-// MOBILECLIP
+// MOBILECLIP: SOLO AI LAB
 // =====================================
 
 async function getClassifier(onProgress){
@@ -226,6 +226,22 @@ async function getClassifier(onProgress){
   }
 
   return classifierPromise
+}
+
+function requireMobileCLIP(){
+  if(!mobileclipReady||!classifier){
+    throw new Error(
+      'MobileCLIP S0 no está preparado. Ve a AI Lab y verifica ese modelo.'
+    )
+  }
+}
+
+function requireYOLO(){
+  if(!yoloReady||!yoloModel){
+    throw new Error(
+      'YOLO26n no está preparado. Ve a AI Lab y verifica ese modelo.'
+    )
+  }
 }
 
 // =====================================
@@ -553,7 +569,9 @@ async function getDogBreedEmbeddings(models){
 }
 
 async function identifyDogBreed(image,onProgress){
-  const models=await getClassifier(onProgress)
+  requireMobileCLIP()
+
+  const models=classifier
   const embeddings=await getDogBreedEmbeddings(models)
 
   const input=await RawImage.read(image)
@@ -585,7 +603,14 @@ async function identifyDogBreed(image,onProgress){
 // =====================================
 
 export async function identifyImage(image,onProgress){
-  const models=await getClassifier(onProgress)
+  if(!image){
+    throw new Error('No se recibió una fotografía.')
+  }
+
+  // No permite descargar MobileCLIP fuera de AI Lab.
+  requireMobileCLIP()
+
+  const models=classifier
 
   onProgress?.({status:'generating'})
 
@@ -659,7 +684,10 @@ export async function classifyImage(image,onProgress){
 // =====================================
 
 async function detectObjectsInternal(image,onProgress){
-  const model=await getYoloModel(onProgress)
+  // No permite descargar YOLO fuera de AI Lab.
+  requireYOLO()
+
+  const model=yoloModel
 
   onProgress?.({status:'generating'})
 
@@ -694,14 +722,10 @@ export async function detectObjects(image,onProgress){
   return runExclusive(async()=>{
     if(!image)throw new Error('No se recibió una imagen.')
 
-    try{
-      const boxes=await detectObjectsInternal(image,onProgress)
-      onProgress?.({status:'done'})
-      return boxes
-    }finally{
-      await releaseYoloModel()
-      yoloReady=false
-    }
+    const boxes=await detectObjectsInternal(image,onProgress)
+
+    onProgress?.({status:'done'})
+    return boxes
   })
 }
 
@@ -832,20 +856,13 @@ export async function describeImage(image,onProgress,previousDetections=null){
       throw new Error('No se recibió una fotografía.')
     }
 
-    try{
-      const detections=Array.isArray(previousDetections)
-        ?previousDetections
-        :await detectObjectsInternal(image,onProgress)
+    const detections=Array.isArray(previousDetections)
+      ?previousDetections
+      :await detectObjectsInternal(image,onProgress)
 
-      const description=buildGeneralDescription(detections)
-      onProgress?.({status:'done'})
-      return description
-    }finally{
-      if(!previousDetections){
-        await releaseYoloModel()
-        yoloReady=false
-      }
-    }
+    const description=buildGeneralDescription(detections)
+    onProgress?.({status:'done'})
+    return description
   })
 }
 
@@ -1204,17 +1221,8 @@ export async function analyzeVisionImage(image,onProgress){
   }
 
   // Vision AI nunca inicia descargas por su cuenta.
-  if(!mobileclipReady||!classifier){
-    throw new Error(
-      'MobileCLIP S0 no está preparado. Ve a AI Lab y verifica ese modelo.'
-    )
-  }
-
-  if(!yoloReady){
-    throw new Error(
-      'YOLO26n no está preparado. Ve a AI Lab y verifica ese modelo.'
-    )
-  }
+  requireMobileCLIP()
+  requireYOLO()
 
   const result=await identifyImage(image,onProgress)
 
@@ -1231,7 +1239,7 @@ export async function analyzeVisionImage(image,onProgress){
   const imageElement=await loadVisionImage(image)
 
   const detections=await runExclusive(async()=>{
-    // No liberar YOLO aquí: permanece preparado para el siguiente análisis.
+    // YOLO permanece cargado para reutilizarlo.
     return detectObjectsInternal(imageElement,onProgress)
   })
 
@@ -1358,7 +1366,7 @@ export async function preloadAnalyzerModel(id,onProgress){
 }
 
 // =====================================
-// LIBERAR YOLO
+// LIBERAR YOLO MANUALMENTE
 // =====================================
 
 export async function closeYoloAnalyzer(){
@@ -1369,13 +1377,11 @@ export async function closeYoloAnalyzer(){
 }
 
 // =====================================
-// LIBERAR ANALYZER
+// COMPATIBILIDAD CON PAGES.JSX
 // =====================================
 
 export async function closeAnalyzer(){
-  await runExclusive(async()=>{
-    // Se libera YOLO, pero MobileCLIP se conserva.
-    await releaseYoloModel()
-    yoloReady=false
-  })
+  // Se conserva esta función porque pages.jsx la utiliza.
+  // No libera modelos compartidos ni provoca nuevas descargas.
+  return true
 }
