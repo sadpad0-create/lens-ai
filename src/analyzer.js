@@ -1,646 +1,348 @@
 
-import {
-  AutoTokenizer,
-  AutoProcessor,
-  CLIPTextModelWithProjection,
-  CLIPVisionModelWithProjection,
-  RawImage,
-  dot,
-  softmax,
-  env
-} from '@huggingface/transformers'
+/* IMAGE ANALYZER — YOLO + DESCRIPCIÓN AUTOMÁTICA */
 
-import {YOLO} from '@ultralytics/yolo'
+export function Analyzer(){
+  const {t,cfg,save}=useApp()
 
-const MOBILE_MODEL = 'Xenova/mobileclip_s0'
+  const [url,setFile,img]=useImage()
+  const [objects,setObjects]=useState([])
+  const [description,setDescription]=useState('')
+  const [busy,setBusy]=useState(false)
+  const [phase,setPhase]=useState('')
+  const [err,setErr]=useState('')
 
-const YOLO_URL =
-  'https://huggingface.co/unileon-robotics/YOLO26-ONNX/resolve/main/yolo26n.onnx'
+  const run=useRef(0)
 
-const YOLO_CACHE = 'lens-analyzer'
+  const change=f=>{
+    run.current++
+    setFile(f)
+    setObjects([])
+    setDescription('')
+    setBusy(false)
+    setPhase('')
+    setErr('')
+    closeAnalyzer()
+  }
 
-let classifier = null
-let classifierPromise = null
-let candidateEmbeddingsPromise = null
-
-let yoloModel = null
-let yoloPromise = null
-
-let analyzerQueue = Promise.resolve()
-
-const UNKNOWN = 'No reconocido(a)'
-
-try {
-  env.backends.onnx.wasm.numThreads = 1
-} catch {}
-
-// =====================================
-// EVITAR EJECUCIONES SIMULTÁNEAS
-// =====================================
-
-function runExclusive(task) {
-  const execution = analyzerQueue.then(task,task)
-  analyzerQueue = execution.catch(() => {})
-  return execution
-}
-
-// =====================================
-// LIBERAR RECURSOS
-// =====================================
-
-async function disposeResource(resource) {
-  if (!resource) return
-
-  try {
-    if (typeof resource.dispose === 'function') {
-      await resource.dispose()
-    } else if (typeof resource.release === 'function') {
-      await resource.release()
+  useEffect(()=>{
+    return ()=>{
+      run.current++
+      closeAnalyzer()
     }
-  } catch (error) {
-    console.warn('No se pudo liberar un recurso:',error)
-  }
-}
+  },[])
 
-async function releaseYoloModel() {
-  const model = yoloModel
-  yoloModel = null
-  yoloPromise = null
-  await disposeResource(model)
-}
+  const removeDuplicates=detections=>{
+    const sorted=[...detections].sort(
+      (a,b)=>(Number(b.score)||0)-(Number(a.score)||0)
+    )
 
-// =====================================
-// YOLO: CARGA CON CACHÉ PERSISTENTE
-// =====================================
+    const kept=[]
 
-async function getYoloModel(onProgress) {
-  if (yoloModel) return yoloModel
+    for(const item of sorted){
+      const x1=Number(item.x1)
+      const y1=Number(item.y1)
+      const x2=Number(item.x2)
+      const y2=Number(item.y2)
 
-  if (!yoloPromise) {
-    yoloPromise = (async () => {
-      let objectUrl = null
+      const area=Math.max(0,x2-x1)*Math.max(0,y2-y1)
 
-      try {
-        const cache = await caches.open(YOLO_CACHE)
-        let response = await cache.match(YOLO_URL)
+      if(!area)continue
 
-        if (!response) {
-          onProgress?.({status:'download'})
-          response = await fetch(YOLO_URL)
+      const name=String(item.name||'').trim().toLowerCase()
 
-          if (!response.ok) {
-            throw new Error('HTTP '+response.status)
-          }
+      const duplicate=kept.some(other=>{
+        const otherName=String(other.name||'')
+          .trim()
+          .toLowerCase()
 
-          await cache.put(YOLO_URL,response.clone())
-        }
+        if(name!==otherName)return false
 
-        onProgress?.({status:'loading'})
+        const ox1=Number(other.x1)
+        const oy1=Number(other.y1)
+        const ox2=Number(other.x2)
+        const oy2=Number(other.y2)
 
-        const blob = await response.blob()
-        objectUrl = URL.createObjectURL(blob)
-
-        const model = await YOLO.load(objectUrl,{
-          device:'cpu'
-        })
-
-        yoloModel = model
-        return model
-
-      } catch (error) {
-        throw new Error(
-          `No se pudo cargar YOLO: ${error.message}`
-        )
-      } finally {
-        if (objectUrl) URL.revokeObjectURL(objectUrl)
-      }
-    })().catch(error => {
-      yoloPromise = null
-      throw error
-    })
-  }
-
-  return yoloPromise
-}
-
-// =====================================
-// MOBILECLIP: CLASIFICACIÓN
-// =====================================
-
-async function getClassifier(onProgress) {
-  if (classifier) return classifier
-
-  if (!classifierPromise) {
-    classifierPromise = (async () => {
-      const tokenizer = await AutoTokenizer.from_pretrained(
-        MOBILE_MODEL,
-        {progress_callback:onProgress}
-      )
-
-      const textModel =
-        await CLIPTextModelWithProjection.from_pretrained(
-          MOBILE_MODEL,
-          {progress_callback:onProgress}
+        const intersectionWidth=Math.max(
+          0,
+          Math.min(x2,ox2)-Math.max(x1,ox1)
         )
 
-      const processor = await AutoProcessor.from_pretrained(
-        MOBILE_MODEL,
-        {progress_callback:onProgress}
-      )
-
-      const visionModel =
-        await CLIPVisionModelWithProjection.from_pretrained(
-          MOBILE_MODEL,
-          {progress_callback:onProgress}
+        const intersectionHeight=Math.max(
+          0,
+          Math.min(y2,oy2)-Math.max(y1,oy1)
         )
 
-      const models = {
-        tokenizer,
-        textModel,
-        processor,
-        visionModel
-      }
+        const intersection=
+          intersectionWidth*intersectionHeight
 
-      classifier = models
-      return models
+        const otherArea=Math.max(0,ox2-ox1)*
+          Math.max(0,oy2-oy1)
 
-    })().catch(error => {
-      classifierPromise = null
-      throw error
-    })
-  }
+        const smallerArea=Math.min(area,otherArea)
 
-  return classifierPromise
-}
-
-// =====================================
-// OPCIONES DE IDENTIFICACIÓN
-// =====================================
-
-const CANDIDATES = [
-  {label:'a potato plant',name:'Papa',category:'Planta'},
-  {label:'a quinoa plant',name:'Quinua',category:'Planta'},
-  {label:'a corn plant',name:'Maíz',category:'Planta'},
-  {label:'a cacao tree',name:'Cacao',category:'Planta'},
-  {label:'a coffee plant',name:'Café',category:'Planta'},
-  {label:'a banana plant',name:'Plátano',category:'Planta'},
-  {label:'an avocado tree',name:'Palta',category:'Planta'},
-  {label:'a tomato plant',name:'Tomate',category:'Planta'},
-  {label:'an orchid',name:'Orquídea',category:'Planta'},
-  {label:'a cactus',name:'Cactus',category:'Planta'},
-  {label:'a fern',name:'Helecho',category:'Planta'},
-  {label:'a sunflower',name:'Girasol',category:'Planta'},
-  {label:'a rose',name:'Rosa',category:'Planta'},
-  {label:'an eucalyptus tree',name:'Eucalipto',category:'Planta'},
-  {label:'a pine tree',name:'Pino',category:'Planta'},
-
-  {label:'a domestic cat',name:'Gato',category:'Animal'},
-  {label:'a domestic dog',name:'Perro',category:'Animal'},
-  {label:'a cow',name:'Vaca',category:'Animal'},
-  {label:'a horse',name:'Caballo',category:'Animal'},
-  {label:'a sheep',name:'Oveja',category:'Animal'},
-  {label:'a goat',name:'Cabra',category:'Animal'},
-  {label:'a rabbit',name:'Conejo',category:'Animal'},
-  {label:'a chicken',name:'Gallina',category:'Animal'},
-  {label:'a fish',name:'Pez',category:'Animal'},
-  {label:'a frog',name:'Rana',category:'Animal'},
-  {label:'a snake',name:'Serpiente',category:'Animal'},
-  {label:'a turtle',name:'Tortuga',category:'Animal'},
-  {label:'a llama',name:'Llama',category:'Animal'},
-  {label:'an alpaca',name:'Alpaca',category:'Animal'},
-  {label:'a vicuna',name:'Vicuña',category:'Animal'},
-  {label:'an Andean condor',name:'Cóndor andino',category:'Animal'},
-  {label:'a spectacled bear',name:'Oso de anteojos',category:'Animal'},
-  {label:'a jaguar',name:'Jaguar',category:'Animal'},
-  {label:'a capybara',name:'Ronsoco',category:'Animal'},
-  {label:'a toucan',name:'Tucán',category:'Animal'},
-  {label:'a pink river dolphin',name:'Delfín rosado',category:'Animal'},
-
-  {label:'a butterfly',name:'Mariposa',category:'Insecto'},
-  {label:'a bee',name:'Abeja',category:'Insecto'},
-  {label:'an ant',name:'Hormiga',category:'Insecto'},
-  {label:'a dragonfly',name:'Libélula',category:'Insecto'},
-  {label:'a ladybug',name:'Mariquita',category:'Insecto'},
-  {label:'a grasshopper',name:'Saltamontes',category:'Insecto'},
-  {label:'a mosquito',name:'Mosquito',category:'Insecto'},
-  {label:'a beetle',name:'Escarabajo',category:'Insecto'},
-  {label:'a moth',name:'Polilla',category:'Insecto'},
-  {label:'a praying mantis',name:'Mantis',category:'Insecto'},
-  {label:'a wasp',name:'Avispa',category:'Insecto'},
-  {label:'a cricket',name:'Grillo',category:'Insecto'},
-
-  {label:'a smartphone',name:'Teléfono',category:'Objeto'},
-  {label:'a computer',name:'Computadora',category:'Objeto'},
-  {label:'a book',name:'Libro',category:'Objeto'},
-  {label:'a chair',name:'Silla',category:'Objeto'},
-  {label:'a bottle',name:'Botella',category:'Objeto'},
-  {label:'a cup',name:'Taza',category:'Objeto'},
-  {label:'a car',name:'Automóvil',category:'Objeto'},
-  {label:'a bicycle',name:'Bicicleta',category:'Objeto'},
-  {label:'a backpack',name:'Mochila',category:'Objeto'},
-  {label:'a shoe',name:'Zapato',category:'Objeto'},
-  {label:'a table',name:'Mesa',category:'Objeto'},
-  {label:'a camera',name:'Cámara',category:'Objeto'},
-  {label:'a television',name:'Televisor',category:'Objeto'},
-  {label:'a clock',name:'Reloj',category:'Objeto'},
-  {label:'a key',name:'Llave',category:'Objeto'}
-]
-
-const CANDIDATE_MAP = new Map(
-  CANDIDATES.map(item => [item.label,item])
-)
-
-// =====================================
-// PREPARAR LOS TEXTOS UNA SOLA VEZ
-// =====================================
-
-async function getCandidateEmbeddings(models) {
-  if (!candidateEmbeddingsPromise) {
-    candidateEmbeddingsPromise = (async () => {
-      const texts = CANDIDATES.map(item => item.label)
-
-      const inputs = models.tokenizer(texts,{
-        padding:'max_length',
-        truncation:true
+        return smallerArea>0&&intersection/smallerArea>0.85
       })
 
-      const output = await models.textModel(inputs)
-
-      return output.text_embeds
-        .normalize()
-        .tolist()
-
-    })().catch(error => {
-      candidateEmbeddingsPromise = null
-      throw error
-    })
-  }
-
-  return candidateEmbeddingsPromise
-}
-
-// =====================================
-// CLASIFICADOR COMPARTIDO CON VISION AI
-// =====================================
-
-export async function identifyImage(image,onProgress) {
-  const models = await getClassifier(onProgress)
-
-  onProgress?.({status:'generating'})
-
-  const candidateEmbeddings =
-    await getCandidateEmbeddings(models)
-
-  const inputImage = await RawImage.read(image)
-  const imageInputs = await models.processor(inputImage)
-  const output = await models.visionModel(imageInputs)
-
-  const imageEmbeddings = output.image_embeds
-    .normalize()
-    .tolist()
-
-  if (!imageEmbeddings?.length) {
-    throw new Error('No se pudo procesar la fotografía.')
-  }
-
-  const imageVector = imageEmbeddings[0]
-
-  const probabilities = softmax(
-    candidateEmbeddings.map(vector =>
-      100 * dot(imageVector,vector)
-    )
-  )
-
-  const predictions = probabilities
-    .map((score,index)=>({
-      label:CANDIDATES[index].label,
-      score
-    }))
-    .sort((a,b)=>b.score-a.score)
-
-  if (!predictions.length) {
-    throw new Error(
-      'No se pudo reconocer la imagen. Prueba con otra fotografía.'
-    )
-  }
-
-  const best = predictions[0]
-
-  if (
-    !best ||
-    typeof best.label !== 'string' ||
-    !Number.isFinite(best.score)
-  ) {
-    throw new Error(
-      'El modelo no devolvió una identificación válida.'
-    )
-  }
-
-  const identified = CANDIDATE_MAP.get(best.label)
-
-  if (!identified) {
-    throw new Error(
-      'No se pudo interpretar la identificación.'
-    )
-  }
-
-  const alternatives = predictions
-    .slice(1,4)
-    .map(item=>CANDIDATE_MAP.get(item.label)?.name)
-    .filter(Boolean)
-    .join(', ')
-
-  onProgress?.({status:'done'})
-
-  return {
-    category:identified.category,
-    name:identified.name,
-    scientificName:UNKNOWN,
-    family:UNKNOWN,
-    type:UNKNOWN,
-    brand:UNKNOWN,
-    model:UNKNOWN,
-    originHabitat:UNKNOWN,
-    material:UNKNOWN,
-    function:UNKNOWN,
-    diet:UNKNOWN,
-    behavior:UNKNOWN,
-    characteristics:
-      `Puntuación relativa: ${Math.round(best.score*100)}%.`,
-    care:UNKNOWN,
-    description:alternatives
-      ?`Otras posibilidades: ${alternatives}.`
-      :UNKNOWN
-  }
-}
-
-export async function classifyImage(image,onProgress) {
-  return identifyImage(image,onProgress)
-}
-
-// =====================================
-// YOLO: DETECCIÓN DE OBJETOS
-// =====================================
-
-async function detectObjectsInternal(image,onProgress) {
-  const model = await getYoloModel(onProgress)
-
-  onProgress?.({status:'generating'})
-
-  const results = await model.predict(image,{
-    conf:0.10,
-    iou:0.50
-  })
-
-  const result = Array.isArray(results)
-    ? results[0]
-    : results
-
-  const rawBoxes = result?.boxes || []
-
-  return Array.from(rawBoxes)
-    .map(box => ({
-      x1:Number(box.x1),
-      y1:Number(box.y1),
-      x2:Number(box.x2),
-      y2:Number(box.y2),
-      name:box.name || 'Objeto',
-      score:Number(box.conf ?? box.score ?? 0)
-    }))
-    .filter(box =>
-      Number.isFinite(box.x1) &&
-      Number.isFinite(box.y1) &&
-      Number.isFinite(box.x2) &&
-      Number.isFinite(box.y2) &&
-      Number.isFinite(box.score) &&
-      box.x2 > box.x1 &&
-      box.y2 > box.y1 &&
-      box.score >= 0.10
-    )
-    .sort((a,b)=>b.score-a.score)
-}
-
-export async function detectObjects(image,onProgress) {
-  return runExclusive(async () => {
-    if (!image) {
-      throw new Error('No se recibió una imagen.')
+      if(!duplicate)kept.push(item)
     }
 
-    try {
-      const boxes = await detectObjectsInternal(image,onProgress)
-      onProgress?.({status:'done'})
-      return boxes
-    } finally {
-      await releaseYoloModel()
-    }
-  })
-}
-
-// =====================================
-// DESCRIPCIÓN GENERAL SIN OTRO MODELO
-// =====================================
-
-const SPANISH_LABELS = {
-  person:'persona',
-  bicycle:'bicicleta',
-  car:'automóvil',
-  motorcycle:'motocicleta',
-  airplane:'avión',
-  bus:'autobús',
-  train:'tren',
-  truck:'camión',
-  boat:'barco',
-  traffic_light:'semáforo',
-  fire_hydrant:'hidrante',
-  stop_sign:'señal de alto',
-  parking_meter:'parquímetro',
-  bench:'banco',
-  bird:'ave',
-  cat:'gato',
-  dog:'perro',
-  horse:'caballo',
-  sheep:'oveja',
-  cow:'vaca',
-  elephant:'elefante',
-  bear:'oso',
-  zebra:'cebra',
-  giraffe:'jirafa',
-  backpack:'mochila',
-  umbrella:'paraguas',
-  handbag:'bolso',
-  tie:'corbata',
-  suitcase:'maleta',
-  frisbee:'disco volador',
-  skis:'esquís',
-  snowboard:'tabla de snowboard',
-  sports_ball:'pelota',
-  kite:'cometa',
-  baseball_bat:'bate',
-  baseball_glove:'guante de béisbol',
-  skateboard:'patineta',
-  surfboard:'tabla de surf',
-  tennis_racket:'raqueta',
-  bottle:'botella',
-  wine_glass:'copa',
-  cup:'taza',
-  fork:'tenedor',
-  knife:'cuchillo',
-  spoon:'cuchara',
-  bowl:'tazón',
-  banana:'plátano',
-  apple:'manzana',
-  sandwich:'sándwich',
-  orange:'naranja',
-  broccoli:'brócoli',
-  carrot:'zanahoria',
-  hot_dog:'perro caliente',
-  pizza:'pizza',
-  donut:'dona',
-  cake:'pastel',
-  chair:'silla',
-  couch:'sofá',
-  potted_plant:'planta en maceta',
-  bed:'cama',
-  dining_table:'mesa',
-  toilet:'inodoro',
-  tv:'televisor',
-  laptop:'computadora portátil',
-  mouse:'ratón',
-  remote:'control remoto',
-  keyboard:'teclado',
-  cell_phone:'teléfono',
-  microwave:'microondas',
-  oven:'horno',
-  toaster:'tostadora',
-  sink:'lavadero',
-  refrigerator:'refrigerador',
-  book:'libro',
-  clock:'reloj',
-  vase:'florero',
-  scissors:'tijeras',
-  teddy_bear:'oso de peluche',
-  hair_drier:'secador',
-  toothbrush:'cepillo de dientes'
-}
-
-function translateDetectedName(name) {
-  const key = String(name || 'Objeto')
-    .toLowerCase()
-    .trim()
-    .replaceAll(' ','_')
-
-  return SPANISH_LABELS[key] || String(name || 'objeto')
-}
-
-function buildGeneralDescription(detections = []) {
-  if (!detections.length) {
-    return 'No se detectaron objetos reconocibles; intenta una fotografía más clara y cercana.'
+    return kept
   }
 
-  const counts = new Map()
+  async function analyze(){
+    if(!img.current||busy)return
 
-  for (const detection of detections) {
-    const name = translateDetectedName(detection.name)
-    counts.set(name,(counts.get(name) || 0) + 1)
-  }
+    const id=++run.current
+    const imageElement=img.current
 
-  const items = Array.from(counts.entries())
-    .slice(0,4)
-    .map(([name,count]) =>
-      count > 1 ? `${count} ${name}s` : name
-    )
+    setBusy(true)
+    setObjects([])
+    setDescription('')
+    setErr('')
 
-  let objectsText = ''
+    let detections=[]
 
-  if (items.length === 1) {
-    objectsText = items[0]
-  } else if (items.length === 2) {
-    objectsText = `${items[0]} y ${items[1]}`
-  } else {
-    objectsText =
-      `${items.slice(0,-1).join(', ')} y ${items.at(-1)}`
-  }
+    try{
+      const image=cfg.thumbs
+        ?await thumb(imageElement)
+        :null
 
-  return `En la imagen se observan ${objectsText}, formando parte de la escena capturada.`
-}
+      if(id!==run.current)return
 
-export async function describeImage(
-  image,
-  onProgress,
-  previousDetections = null
-) {
-  return runExclusive(async () => {
-    if (!image && !previousDetections) {
-      throw new Error('No se recibió una fotografía.')
-    }
+      setPhase(t(
+        'Detectando objetos con YOLO...',
+        'Detecting objects with YOLO...'
+      ))
 
-    let detections = previousDetections
+      try{
+        const result=await detectObjects(imageElement)
 
-    try {
-      if (!Array.isArray(detections)) {
-        detections = await detectObjectsInternal(image,onProgress)
+        if(id!==run.current)return
+
+        detections=removeDuplicates(
+          Array.isArray(result)?result:[]
+        )
+
+        setObjects(detections)
+
+      }catch(e){
+        console.error('LENS YOLO:',e)
+
+        setErr(t(
+          'No se pudieron detectar objetos.',
+          'Objects could not be detected.'
+        ))
       }
 
-      const description = buildGeneralDescription(detections)
+      if(id!==run.current)return
 
-      onProgress?.({status:'done'})
+      setPhase(t(
+        'Creando descripción general...',
+        'Creating general description...'
+      ))
 
-      return description
+      try{
+        const detail=await describeImage(
+          null,
+          null,
+          detections
+        )
 
-    } finally {
-      if (!previousDetections) {
-        await releaseYoloModel()
+        if(id!==run.current)return
+
+        const cleanDetail=String(detail||'').trim()
+
+        if(!cleanDetail){
+          throw new Error(
+            t(
+              'No se pudo crear la descripción.',
+              'Could not create the description.'
+            )
+          )
+        }
+
+        setDescription(cleanDetail)
+
+        await save('classifier',cleanDetail,image)
+
+      }catch(e){
+        console.error('LENS description:',e)
+
+        setErr(previous=>[
+          previous,
+          e?.message||t(
+            'No se pudo generar la descripción.',
+            'Could not generate the description.'
+          )
+        ].filter(Boolean).join(' '))
+      }
+
+    }catch(e){
+      console.error('LENS Analyzer:',e)
+
+      if(id===run.current){
+        setErr(e?.message||t(
+          'No se pudo completar el análisis.',
+          'Could not complete the analysis.'
+        ))
+      }
+
+    }finally{
+      if(id===run.current){
+        setBusy(false)
+        setPhase('')
       }
     }
-  })
-}
+  }
 
-// =====================================
-// PRECARGA DE MODELOS PARA AI LAB
-// =====================================
+  const overlay=img.current?.naturalWidth&&img.current?.naturalHeight
+    ?(
+      <svg
+        viewBox={`0 0 ${img.current.naturalWidth} ${img.current.naturalHeight}`}
+        preserveAspectRatio="none"
+        aria-label={t('Cuadros de detección','Detection boxes')}
+        style={{
+          position:'absolute',
+          inset:0,
+          width:'100%',
+          height:'100%',
+          pointerEvents:'none',
+          overflow:'visible'
+        }}
+      >
+        {objects.map((item,index)=>{
+          const imageWidth=img.current.naturalWidth
 
-export async function preloadAnalyzerModel(id,onProgress) {
-  return runExclusive(async () => {
-    const report = info => onProgress?.(info)
+          const x=Number(item.x1)
+          const y=Number(item.y1)
+          const width=Number(item.x2)-x
+          const height=Number(item.y2)-y
 
-    if (id === 'analyzer:yolo26n') {
-      try {
-        report({status:'loading'})
-        await getYoloModel(report)
-        report({status:'ready',progress:100})
-        return true
-      } finally {
-        await releaseYoloModel()
-      }
+          if(
+            !Number.isFinite(x)||
+            !Number.isFinite(y)||
+            !Number.isFinite(width)||
+            !Number.isFinite(height)||
+            width<=0||
+            height<=0
+          )return null
+
+          const name=translateLabel(item.name)
+
+          const confidence=Math.round(
+            (Number(item.score)||0)*100
+          )
+
+          const label=`${name} ${confidence}%`
+
+          const fontSize=Math.max(
+            16,
+            Math.min(24,imageWidth/55)
+          )
+
+          const labelHeight=fontSize*1.7
+
+          const labelWidth=Math.min(
+            imageWidth-x,
+            Math.max(
+              90,
+              label.length*fontSize*0.58+14
+            )
+          )
+
+          const labelY=Math.max(
+            0,
+            y-labelHeight
+          )
+
+          return (
+            <g key={index}>
+              <rect
+                x={x}
+                y={y}
+                width={width}
+                height={height}
+                fill="none"
+                stroke="#36d9ff"
+                strokeWidth={Math.max(3,imageWidth/300)}
+              />
+
+              <rect
+                x={x}
+                y={labelY}
+                width={labelWidth}
+                height={labelHeight}
+                fill="#36d9ff"
+                rx="4"
+              />
+
+              <text
+                x={x+7}
+                y={labelY+fontSize*1.25}
+                fill="#00303d"
+                fontSize={fontSize}
+                fontWeight="700"
+              >
+                {label}
+              </text>
+            </g>
+          )
+        })}
+      </svg>
+    )
+    :null
+
+  return <>
+    <Picker
+      url={url}
+      imgRef={img}
+      setFile={change}
+      overlay={overlay}
+    />
+
+    <div className="row">
+      <button
+        className="primary"
+        disabled={!url||busy}
+        onClick={analyze}
+      >
+        <Sparkles/>
+        {t('Analizar imagen','Analyze image')}
+      </button>
+
+      <button
+        disabled={!url||busy}
+        onClick={()=>change(null)}
+      >
+        <Eraser/>
+        {t('Limpiar','Clear')}
+      </button>
+    </div>
+
+    {busy&&
+      <p role="status">
+        <i className="spin"/>
+        {phase}
+      </p>
     }
 
-    if (id === 'analyzer:mobileclip') {
-      report({status:'loading'})
-      const models = await getClassifier(report)
-      await getCandidateEmbeddings(models)
-      report({status:'ready',progress:100})
-      return true
+    {err&&
+      <p className="error">{err}</p>
     }
 
-    throw new Error('Modelo de Analyzer desconocido: '+id)
-  })
-}
+    {description&&
+      <section className="card">
+        <h3>
+          {t('Descripción general','General description')}
+        </h3>
 
-// =====================================
-// LIBERAR MODELOS
-// =====================================
-
-export async function closeAnalyzer() {
-  await runExclusive(async () => {
-    await releaseYoloModel()
-
-    if (classifier) {
-      await disposeResource(classifier.textModel)
-      await disposeResource(classifier.visionModel)
+        <p style={{
+          whiteSpace:'pre-wrap',
+          lineHeight:1.7
+        }}>
+          {description}
+        </p>
+      </section>
     }
-
-    classifier = null
-    classifierPromise = null
-    candidateEmbeddingsPromise = null
-  })
+  </>
 }
