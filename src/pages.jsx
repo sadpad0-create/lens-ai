@@ -1,3 +1,4 @@
+
 import {useEffect,useRef,useState} from 'react'
 import {
   Upload,Copy,Download,Trash2,Eraser,
@@ -590,37 +591,42 @@ export function Analyzer(){
     setErr('')
 
     try{
+      if(!imageElement.complete||!imageElement.naturalWidth){
+        throw new Error(
+          t(
+            'La imagen todavía no está lista. Inténtalo nuevamente.',
+            'The image is not ready yet. Please try again.'
+          )
+        )
+      }
+
       const image=cfg.thumbs
         ?await thumb(imageElement)
         :null
 
       if(id!==run.current)return
 
-      let detections=[]
-
       setPhase(t(
         'Detectando objetos con YOLO...',
         'Detecting objects with YOLO...'
       ))
 
-      try{
-        const result=await detectObjects(imageElement)
-
-        if(id!==run.current)return
-
-        detections=removeDuplicates(
-          Array.isArray(result)?result:[]
-        )
-
-        setObjects(detections)
-
-      }catch(e){
-        console.error('LENS YOLO:',e)
-        detections=[]
-        setObjects([])
-      }
+      const result=await detectObjects(imageElement)
 
       if(id!==run.current)return
+
+      if(!Array.isArray(result)){
+        throw new Error(
+          t(
+            'YOLO devolvió un resultado inesperado. Comprueba la carga del modelo.',
+            'YOLO returned an unexpected result. Check model loading.'
+          )
+        )
+      }
+
+      const detections=removeDuplicates(result)
+
+      setObjects(detections)
 
       setPhase(t(
         'Generando descripción automática...',
@@ -657,8 +663,8 @@ export function Analyzer(){
         setErr(
           e?.message||
           t(
-            'No se pudo completar el análisis.',
-            'Could not complete the analysis.'
+            'No se pudo completar el análisis. Comprueba tu conexión y que el modelo YOLO esté disponible.',
+            'Could not complete the analysis. Check your connection and YOLO model availability.'
           )
         )
       }
