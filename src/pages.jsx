@@ -717,8 +717,8 @@ export function Analyzer(){
           const label=`${name} ${confidence}%`
 
           const fontSize=Math.max(
-            16,
-            Math.min(24,imageWidth/55)
+            22,
+            Math.min(34,imageWidth/38)
           )
 
           const labelHeight=fontSize*1.7
