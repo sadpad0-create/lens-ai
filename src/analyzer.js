@@ -21,9 +21,14 @@ let classifier=null
 let classifierPromise=null
 let candidateEmbeddingsPromise=null
 let dogBreedEmbeddingsPromise=null
+
 let yoloModel=null
 let yoloPromise=null
 let analyzerQueue=Promise.resolve()
+
+// Modelos preparados desde AI Lab
+let mobileclipReady=false
+let yoloReady=false
 
 try{
   env.useBrowserCache=true
@@ -56,8 +61,10 @@ async function disposeResource(resource){
 
 async function releaseYoloModel(){
   const model=yoloModel
+
   yoloModel=null
   yoloPromise=null
+
   await disposeResource(model)
 }
 
@@ -693,6 +700,7 @@ export async function detectObjects(image,onProgress){
       return boxes
     }finally{
       await releaseYoloModel()
+      yoloReady=false
     }
   })
 }
@@ -833,7 +841,10 @@ export async function describeImage(image,onProgress,previousDetections=null){
       onProgress?.({status:'done'})
       return description
     }finally{
-      if(!previousDetections)await releaseYoloModel()
+      if(!previousDetections){
+        await releaseYoloModel()
+        yoloReady=false
+      }
     }
   })
 }
@@ -1192,6 +1203,19 @@ export async function analyzeVisionImage(image,onProgress){
     throw new Error('No se recibió una fotografía.')
   }
 
+  // Vision AI nunca inicia descargas por su cuenta.
+  if(!mobileclipReady||!classifier){
+    throw new Error(
+      'MobileCLIP S0 no está preparado. Ve a AI Lab y verifica ese modelo.'
+    )
+  }
+
+  if(!yoloReady){
+    throw new Error(
+      'YOLO26n no está preparado. Ve a AI Lab y verifica ese modelo.'
+    )
+  }
+
   const result=await identifyImage(image,onProgress)
 
   let dogBreed=null
@@ -1207,11 +1231,8 @@ export async function analyzeVisionImage(image,onProgress){
   const imageElement=await loadVisionImage(image)
 
   const detections=await runExclusive(async()=>{
-    try{
-      return await detectObjectsInternal(imageElement,onProgress)
-    }finally{
-      await releaseYoloModel()
-    }
+    // No liberar YOLO aquí: permanece preparado para el siguiente análisis.
+    return detectObjectsInternal(imageElement,onProgress)
   })
 
   const personDetection=detections.find(
@@ -1290,22 +1311,46 @@ export async function preloadAnalyzerModel(id,onProgress){
     const report=info=>onProgress?.(info)
 
     if(id==='analyzer:yolo26n'){
+      report({status:'loading'})
+
       try{
-        report({status:'loading'})
-        await getYoloModel(report)
+        const model=await getYoloModel(report)
+
+        if(!model){
+          yoloReady=false
+          throw new Error('No se pudo preparar YOLO26n.')
+        }
+
+        yoloReady=true
+
         report({status:'ready',progress:100})
         return true
-      }finally{
-        await releaseYoloModel()
+      }catch(error){
+        yoloReady=false
+        throw error
       }
     }
 
     if(id==='analyzer:mobileclip'){
       report({status:'loading'})
-      const models=await getClassifier(report)
-      await getCandidateEmbeddings(models)
-      report({status:'ready',progress:100})
-      return true
+
+      try{
+        const models=await getClassifier(report)
+
+        // Embeddings de las 195 identificaciones.
+        await getCandidateEmbeddings(models)
+
+        // Embeddings de las 50 posibles razas de perros.
+        await getDogBreedEmbeddings(models)
+
+        mobileclipReady=true
+
+        report({status:'ready',progress:100})
+        return true
+      }catch(error){
+        mobileclipReady=false
+        throw error
+      }
     }
 
     throw new Error('Modelo de Analyzer desconocido: '+id)
@@ -1319,25 +1364,18 @@ export async function preloadAnalyzerModel(id,onProgress){
 export async function closeYoloAnalyzer(){
   await runExclusive(async()=>{
     await releaseYoloModel()
+    yoloReady=false
   })
 }
 
 // =====================================
-// LIBERAR TODOS LOS MODELOS
+// LIBERAR ANALYZER
 // =====================================
 
 export async function closeAnalyzer(){
   await runExclusive(async()=>{
+    // Se libera YOLO, pero MobileCLIP se conserva.
     await releaseYoloModel()
-
-    if(classifier){
-      await disposeResource(classifier.textModel)
-      await disposeResource(classifier.visionModel)
-    }
-
-    classifier=null
-    classifierPromise=null
-    candidateEmbeddingsPromise=null
-    dogBreedEmbeddingsPromise=null
+    yoloReady=false
   })
 }
