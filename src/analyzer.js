@@ -761,6 +761,10 @@ function visionDescription(detections) {
   return `La fotografía muestra ${elements}. YOLO reconoce estos elementos visuales; detalles como marca, modelo, material o contexto pueden requerir una revisión adicional.`
 }
 
+// =====================================
+// FUNCIONES Y TIPOS DE OBJETOS
+// =====================================
+
 function visionFunction(name) {
   const functions = {
     smartphone:'Comunicación y uso de aplicaciones.',
@@ -799,6 +803,209 @@ function visionType(name) {
   return types[name]||UNKNOWN
 }
 
+// =====================================
+// BASE DE CONOCIMIENTOS DE ANIMALES
+// =====================================
+
+const ANIMAL_KNOWLEDGE = {
+  'Vaca': {
+    type:'Mamífero doméstico',
+    scientificName:'Bos taurus',
+    family:'Bovidae',
+    originHabitat:'Origen: desciende del uro, actualmente extinto. Hábitat habitual: granjas, pastizales y praderas.',
+    diet:'Herbívora. Se alimenta principalmente de pasto, hierbas y forraje.',
+    behavior:'Social y generalmente tranquila. Vive en grupos, pasta durante varias horas y establece vínculos con otros miembros del rebaño.'
+  },
+
+  'Caballo': {
+    type:'Mamífero',
+    scientificName:'Equus ferus caballus',
+    family:'Equidae',
+    originHabitat:'Praderas, pastizales y campos abiertos. Actualmente también vive en entornos domésticos.',
+    diet:'Herbívoro. Consume pasto, hierbas y forraje.',
+    behavior:'Social, activo y alerta. Suele vivir en grupos y mantiene fuertes vínculos sociales.'
+  },
+
+  'Perro': {
+    type:'Mamífero doméstico',
+    scientificName:'Canis lupus familiaris',
+    family:'Canidae',
+    originHabitat:'Convive con los seres humanos en hogares, granjas y otros entornos domésticos.',
+    diet:'Omnívoro. Su alimentación doméstica suele incluir alimentos de origen animal y vegetal.',
+    behavior:'Social, comunicativo y generalmente territorial. Puede formar vínculos estrechos con personas y otros animales.'
+  },
+
+  'Gato': {
+    type:'Mamífero doméstico',
+    scientificName:'Felis catus',
+    family:'Felidae',
+    originHabitat:'Convive con los seres humanos en hogares y también puede vivir en entornos rurales y urbanos.',
+    diet:'Carnívoro. Se alimenta principalmente de pequeños animales y alimentos de origen animal.',
+    behavior:'Territorial, curioso e independiente. Alterna periodos de actividad con largos descansos.'
+  },
+
+  'Oveja': {
+    type:'Mamífero doméstico',
+    scientificName:'Ovis aries',
+    family:'Bovidae',
+    originHabitat:'Pastizales, praderas y zonas rurales. Se cría habitualmente en rebaños.',
+    diet:'Herbívora. Consume pasto, hierbas y otras plantas.',
+    behavior:'Social y gregaria. Se desplaza y descansa en grupos.'
+  },
+
+  'Cabra': {
+    type:'Mamífero',
+    scientificName:'Capra hircus',
+    family:'Bovidae',
+    originHabitat:'Zonas montañosas, rocosas, pastizales y granjas.',
+    diet:'Herbívora. Consume hierbas, hojas, arbustos y brotes.',
+    behavior:'Curiosa, ágil y sociable. Puede trepar por terrenos rocosos y desplazarse en grupos.'
+  },
+
+  'Conejo': {
+    type:'Mamífero',
+    scientificName:'Oryctolagus cuniculus',
+    family:'Leporidae',
+    originHabitat:'Praderas, matorrales y zonas con vegetación donde puede refugiarse en madrigueras.',
+    diet:'Herbívoro. Consume hierbas, hojas y vegetación.',
+    behavior:'Generalmente cauteloso y social. Busca refugio y suele estar más activo durante el amanecer y el atardecer.'
+  },
+
+  'Gallina': {
+    type:'Ave doméstica',
+    scientificName:'Gallus gallus domesticus',
+    family:'Phasianidae',
+    originHabitat:'Granjas, corrales y espacios rurales. Su antepasado silvestre procede del sudeste asiático.',
+    diet:'Omnívora. Consume semillas, granos, insectos y vegetación.',
+    behavior:'Social. Vive en grupos, busca alimento en el suelo y establece jerarquías.'
+  },
+
+  'Pez': {
+    type:'Animal vertebrado acuático',
+    scientificName:UNKNOWN,
+    family:UNKNOWN,
+    originHabitat:'Ambientes acuáticos como ríos, lagos, mares y océanos, según la especie.',
+    diet:'Variable según la especie. Puede alimentarse de algas, plantas, plancton u otros animales.',
+    behavior:'Variable según la especie. Puede vivir en grupos o de forma solitaria.'
+  },
+
+  'Rana': {
+    type:'Anfibio',
+    scientificName:UNKNOWN,
+    family:UNKNOWN,
+    originHabitat:'Humedales, charcas, lagunas, ríos y lugares húmedos con vegetación.',
+    diet:'Principalmente insectívora. Consume insectos y pequeños invertebrados.',
+    behavior:'Suele permanecer cerca del agua o en lugares húmedos. Muchas especies son más activas durante la noche.'
+  },
+
+  'Serpiente': {
+    type:'Reptil',
+    scientificName:UNKNOWN,
+    family:UNKNOWN,
+    originHabitat:'Bosques, selvas, desiertos, pastizales y humedales, dependiendo de la especie.',
+    diet:'Carnívora. Puede alimentarse de roedores, aves, anfibios u otros animales.',
+    behavior:'Generalmente solitaria. Su actividad y comportamiento dependen de la especie y del ambiente.'
+  },
+
+  'Tortuga': {
+    type:'Reptil',
+    scientificName:UNKNOWN,
+    family:UNKNOWN,
+    originHabitat:'Puede habitar océanos, ríos, lagos, humedales o ambientes terrestres, según la especie.',
+    diet:'Variable según la especie. Puede ser herbívora, omnívora o carnívora.',
+    behavior:'Generalmente tranquila. Sus hábitos y actividad varían según la especie y el ambiente.'
+  },
+
+  'Llama': {
+    type:'Mamífero',
+    scientificName:'Lama glama',
+    family:'Camelidae',
+    originHabitat:'Originaria de los Andes sudamericanos. Habita zonas montañosas y pastizales de altura.',
+    diet:'Herbívora. Consume pastos, hierbas y otras plantas.',
+    behavior:'Social y gregaria. Vive en grupos y está adaptada a terrenos de gran altitud.'
+  },
+
+  'Alpaca': {
+    type:'Mamífero',
+    scientificName:'Vicugna pacos',
+    family:'Camelidae',
+    originHabitat:'Originaria de los Andes centrales. Habita pastizales y bofedales de gran altitud.',
+    diet:'Herbívora. Se alimenta principalmente de pastos y vegetación.',
+    behavior:'Social y tranquila. Vive en grupos y suele permanecer cerca de otros miembros de su rebaño.'
+  },
+
+  'Vicuña': {
+    type:'Mamífero silvestre',
+    scientificName:'Vicugna vicugna',
+    family:'Camelidae',
+    originHabitat:'Andes de Sudamérica. Habita zonas altoandinas, puna y pastizales de gran altitud.',
+    diet:'Herbívora. Consume pastos y vegetación propia de los Andes.',
+    behavior:'Silvestre y gregaria. Suele formar grupos familiares y permanece alerta ante posibles amenazas.'
+  },
+
+  'Cóndor andino': {
+    type:'Ave',
+    scientificName:'Vultur gryphus',
+    family:'Cathartidae',
+    originHabitat:'Cordillera de los Andes. Habita montañas, acantilados y zonas abiertas de gran altitud.',
+    diet:'Carroñero. Se alimenta principalmente de animales muertos.',
+    behavior:'Planea durante largos periodos aprovechando las corrientes de aire y puede desplazarse grandes distancias.'
+  },
+
+  'Oso de anteojos': {
+    type:'Mamífero',
+    scientificName:'Tremarctos ornatus',
+    family:'Ursidae',
+    originHabitat:'Bosques andinos y bosques nublados de Sudamérica.',
+    diet:'Omnívoro. Consume frutos, plantas, bromelias y ocasionalmente animales.',
+    behavior:'Generalmente solitario y principalmente arborícola. Puede trepar árboles en busca de alimento.'
+  },
+
+  'Jaguar': {
+    type:'Mamífero',
+    scientificName:'Panthera onca',
+    family:'Felidae',
+    originHabitat:'Selvas tropicales, bosques y humedales de América.',
+    diet:'Carnívoro. Caza diferentes mamíferos, reptiles y otros animales.',
+    behavior:'Solitario y territorial. Es un excelente nadador y suele desarrollar gran parte de su actividad de forma discreta.'
+  },
+
+  'Ronsoco': {
+    type:'Mamífero',
+    scientificName:'Hydrochoerus hydrochaeris',
+    family:'Caviidae',
+    originHabitat:'Humedales, pantanos, riberas de ríos y lagunas de Sudamérica.',
+    diet:'Herbívoro. Consume pastos y plantas acuáticas.',
+    behavior:'Social y semiacuático. Vive en grupos y pasa bastante tiempo cerca del agua.'
+  },
+
+  'Tucán': {
+    type:'Ave',
+    scientificName:UNKNOWN,
+    family:'Ramphastidae',
+    originHabitat:'Selvas tropicales y bosques húmedos de América Central y Sudamérica.',
+    diet:'Principalmente frugívoro. Consume frutos y también pequeños animales.',
+    behavior:'Arborícola y generalmente social. Busca alimento entre las ramas de los árboles.'
+  },
+
+  'Delfín rosado': {
+    type:'Mamífero acuático',
+    scientificName:'Inia geoffrensis',
+    family:'Iniidae',
+    originHabitat:'Ríos, lagunas y bosques inundables de la cuenca amazónica y del Orinoco.',
+    diet:'Carnívoro. Consume principalmente peces y otros animales acuáticos.',
+    behavior:'Acuático y generalmente solitario o presente en grupos pequeños. Utiliza la ecolocalización para orientarse.'
+  }
+}
+
+function getAnimalKnowledge(name) {
+  return ANIMAL_KNOWLEDGE[name] || null
+}
+
+// =====================================
+// ANALYZE VISION AI
+// =====================================
+
 export async function analyzeVisionImage(image,onProgress) {
   if (!image) {
     throw new Error('No se recibió una fotografía.')
@@ -819,8 +1026,6 @@ export async function analyzeVisionImage(image,onProgress) {
     }
   })
 
-  const bestDetection = detections[0] || null
-
   const personDetection = detections.find(
     item=>String(item.name).toLowerCase()==='person'
   )
@@ -829,7 +1034,6 @@ export async function analyzeVisionImage(image,onProgress) {
     item=>String(item.name).toLowerCase()==='dog'
   )
 
-  // La detección de persona tiene prioridad.
   if (personDetection) {
     return {
       category:'Persona',
@@ -861,20 +1065,26 @@ export async function analyzeVisionImage(image,onProgress) {
     Math.min(100,Math.round(relativeScore))
   )
 
+  const bestDetection = detections[0] || null
   const detectedName = bestDetection?.name||''
 
   const type = visionType(detectedName)
 
+  const knowledge = result.category==='Animal'
+    ?getAnimalKnowledge(result.name)
+    :null
+
   return {
     ...result,
 
-    type:type!==UNKNOWN
-      ?type
-      :result.type,
+    ...(knowledge||{}),
+
+    type:knowledge?.type||
+      (type!==UNKNOWN?type:result.type),
 
     function:visionFunction(detectedName),
 
-    breed:dogDetection
+    breed:result.name==='Perro'||dogDetection
       ?'Raza no identificada con precisión'
       :'Solo en perros',
 
