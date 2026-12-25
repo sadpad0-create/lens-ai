@@ -729,7 +729,7 @@ export async function describeImage(
 }
 
 // =====================================
-// VISION AI: DESCRIPCIÓN MEJORADA
+// VISION AI: PREPARAR IMAGEN
 // =====================================
 
 function loadVisionImage(src) {
@@ -746,6 +746,10 @@ function loadVisionImage(src) {
   })
 }
 
+// =====================================
+// VISION AI: DESCRIPCIÓN
+// =====================================
+
 function visionDescription(detections,result) {
   const name = result?.name || 'elemento'
   const category = result?.category
@@ -754,7 +758,9 @@ function visionDescription(detections,result) {
     const knowledge = getAnimalKnowledge(name)
 
     if (knowledge) {
-      return `En la fotografía se observa una ${name.toLowerCase()}. Es un ${knowledge.type.toLowerCase()}. ${knowledge.diet} ${knowledge.behavior} Estos datos describen características generales de la especie, no comportamientos comprobados en la fotografía.`
+      const diet = knowledge.diet.split('.')[0]
+
+      return `En la fotografía se observa ${getSpanishArticle(name)} ${name.toLowerCase()}. Es ${knowledge.type.toLowerCase()}. Su alimentación es ${diet.toLowerCase()}. ${knowledge.behavior}`
     }
 
     return `En la fotografía se observa un animal identificado como ${name.toLowerCase()}. La identificación se basa en el análisis visual y puede requerir confirmación.`
@@ -762,6 +768,20 @@ function visionDescription(detections,result) {
 
   if (category === 'Planta') {
     return `En la fotografía se observa una planta identificada como ${name.toLowerCase()}. La identificación se basa en sus características visuales y puede requerir confirmación.`
+  }
+
+  if (category === 'Insecto') {
+    return `En la fotografía se observa ${getSpanishArticle(name)} ${name.toLowerCase()}. La identificación se basa en el análisis visual y puede requerir confirmación.`
+  }
+
+  if (category === 'Objeto') {
+    const description = OBJECT_DESCRIPTIONS[name]
+
+    if (description) {
+      return `En la fotografía se observa ${getSpanishArticle(name)} ${name.toLowerCase()}. ${description}`
+    }
+
+    return `En la fotografía se observa ${getSpanishArticle(name)} ${name.toLowerCase()}. El sistema reconoce el objeto mediante el análisis visual, pero no confirma su marca, modelo ni material.`
   }
 
   if (!detections.length) {
@@ -781,6 +801,45 @@ function visionDescription(detections,result) {
       : `${names.slice(0,-1).join(', ')} y ${names.at(-1)}`
 
   return `En la fotografía se observan ${elements}. El análisis reconoce estos elementos visuales, aunque algunos detalles pueden requerir una revisión adicional.`
+}
+
+// =====================================
+// ARTÍCULOS EN ESPAÑOL
+// =====================================
+
+const FEMININE_NAMES = new Set([
+  'Vaca','Oveja','Cabra','Gallina','Rana','Serpiente',
+  'Tortuga','Llama','Alpaca','Vicuña','Mariposa',
+  'Abeja','Hormiga','Libélula','Mariquita','Polilla',
+  'Mantis','Avispa','Cámara','Bicicleta','Mochila',
+  'Botella','Taza','Silla','Mesa','Llave','Papa',
+  'Quinua','Palta','Orquídea','Planta','Rosa'
+])
+
+function getSpanishArticle(name) {
+  return FEMININE_NAMES.has(name) ? 'una' : 'un'
+}
+
+// =====================================
+// DESCRIPCIONES DE OBJETOS
+// =====================================
+
+const OBJECT_DESCRIPTIONS = {
+  'Cámara':'Es un dispositivo utilizado para capturar fotografías y grabar vídeos.',
+  'Automóvil':'Es un vehículo diseñado para transportar personas o carga.',
+  'Teléfono':'Es un dispositivo electrónico utilizado para comunicarse y ejecutar aplicaciones.',
+  'Computadora':'Es un equipo electrónico utilizado para procesar información.',
+  'Libro':'Es un objeto que contiene textos, imágenes o información.',
+  'Silla':'Es un mueble diseñado para permitir que una persona se siente.',
+  'Botella':'Es un recipiente utilizado para contener líquidos.',
+  'Taza':'Es un recipiente utilizado para contener bebidas.',
+  'Bicicleta':'Es un vehículo de dos ruedas que funciona mediante pedales.',
+  'Mochila':'Es un accesorio utilizado para transportar objetos personales.',
+  'Zapato':'Es una prenda utilizada para proteger los pies.',
+  'Mesa':'Es un mueble que proporciona una superficie de apoyo.',
+  'Televisor':'Es un dispositivo electrónico que reproduce contenido audiovisual.',
+  'Reloj':'Es un instrumento utilizado para indicar la hora.',
+  'Llave':'Es un objeto que puede utilizarse para abrir o cerrar una cerradura.'
 }
 
 // =====================================
@@ -823,6 +882,46 @@ function visionType(name) {
   }
 
   return types[name]||UNKNOWN
+}
+
+// =====================================
+// TIPOS Y FUNCIONES DE CANDIDATOS
+// =====================================
+
+const CANDIDATE_TYPES = {
+  'Cámara':'Cámara fotográfica',
+  'Automóvil':'Vehículo terrestre',
+  'Teléfono':'Dispositivo electrónico',
+  'Computadora':'Equipo informático',
+  'Libro':'Material de lectura',
+  'Silla':'Mueble',
+  'Botella':'Recipiente',
+  'Taza':'Recipiente para bebidas',
+  'Bicicleta':'Vehículo de dos ruedas',
+  'Mochila':'Accesorio para transportar objetos',
+  'Zapato':'Calzado',
+  'Mesa':'Mueble',
+  'Televisor':'Dispositivo electrónico',
+  'Reloj':'Instrumento para medir el tiempo',
+  'Llave':'Herramienta'
+}
+
+const CANDIDATE_FUNCTIONS = {
+  'Cámara':'Capturar fotografías y grabar vídeos.',
+  'Automóvil':'Transportar personas o carga.',
+  'Teléfono':'Comunicación y uso de aplicaciones.',
+  'Computadora':'Procesamiento de información.',
+  'Libro':'Contener información y textos.',
+  'Silla':'Permitir sentarse.',
+  'Botella':'Contener líquidos.',
+  'Taza':'Contener bebidas.',
+  'Bicicleta':'Transporte mediante pedales.',
+  'Mochila':'Transportar objetos personales.',
+  'Zapato':'Proteger los pies.',
+  'Mesa':'Servir como superficie de apoyo.',
+  'Televisor':'Reproducir contenido audiovisual.',
+  'Reloj':'Indicar la hora.',
+  'Llave':'Abrir o cerrar cerraduras.'
 }
 
 // =====================================
@@ -1033,10 +1132,13 @@ export async function analyzeVisionImage(image,onProgress) {
     throw new Error('No se recibió una fotografía.')
   }
 
+  // MobileCLIP realiza la identificación principal.
   const result = await identifyImage(image,onProgress)
 
   const imageElement = await loadVisionImage(image)
 
+  // YOLO se utiliza para detectar elementos y personas,
+  // pero no para reemplazar el nombre identificado por MobileCLIP.
   const detections = await runExclusive(async()=>{
     try {
       return await detectObjectsInternal(
@@ -1048,12 +1150,9 @@ export async function analyzeVisionImage(image,onProgress) {
     }
   })
 
+  // La detección de personas tiene prioridad por seguridad.
   const personDetection = detections.find(
     item=>String(item.name).toLowerCase()==='person'
-  )
-
-  const dogDetection = detections.find(
-    item=>String(item.name).toLowerCase()==='dog'
   )
 
   if (personDetection) {
@@ -1078,6 +1177,7 @@ export async function analyzeVisionImage(image,onProgress) {
     }
   }
 
+  // La puntuación pertenece a MobileCLIP.
   const relativeScore = Number(
     result.characteristics?.match(/[\d.]+/)?.[0]||0
   )
@@ -1087,28 +1187,37 @@ export async function analyzeVisionImage(image,onProgress) {
     Math.min(100,Math.round(relativeScore))
   )
 
-  const bestDetection = detections[0] || null
-  const detectedName = bestDetection?.name||''
+  // Los datos se obtienen del candidato identificado.
+  // YOLO no puede cambiar el nombre ni el tipo del resultado.
+  const knowledge = result.category === 'Animal'
+    ? getAnimalKnowledge(result.name)
+    : null
 
-  const type = visionType(detectedName)
+  const isObject = result.category === 'Objeto'
 
-  const knowledge = result.category==='Animal'
-    ?getAnimalKnowledge(result.name)
-    :null
+  const type = knowledge?.type ||
+    (isObject
+      ? CANDIDATE_TYPES[result.name] || 'Objeto'
+      : result.type)
+
+  const objectFunction = isObject
+    ? CANDIDATE_FUNCTIONS[result.name] || UNKNOWN
+    : UNKNOWN
 
   return {
     ...result,
 
-    ...(knowledge||{}),
+    ...(knowledge || {}),
 
-    type:knowledge?.type||
-      (type!==UNKNOWN?type:result.type),
+    type,
 
-    function:visionFunction(detectedName),
+    function:knowledge
+      ? 'No aplica.'
+      : objectFunction,
 
-    breed:result.name==='Perro'||dogDetection
-      ?'Raza no identificada con precisión'
-      :'Solo en perros',
+    breed:result.name === 'Perro'
+      ? 'Raza no identificada con precisión'
+      : 'Solo en perros',
 
     confidence,
 
