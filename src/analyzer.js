@@ -30,6 +30,10 @@ let analyzerQueue = Promise.resolve()
 
 const UNKNOWN = 'No reconocido(a)'
 
+// =====================================
+// CONFIGURACIÓN DE CACHÉ
+// =====================================
+
 try {
   env.useBrowserCache = true
   env.backends.onnx.wasm.numThreads = 1
@@ -725,7 +729,7 @@ export async function describeImage(
 }
 
 // =====================================
-// VISION AI: DESCRIPCIÓN SIN CAJAS
+// VISION AI: DESCRIPCIÓN MEJORADA
 // =====================================
 
 function loadVisionImage(src) {
@@ -742,9 +746,26 @@ function loadVisionImage(src) {
   })
 }
 
-function visionDescription(detections) {
+function visionDescription(detections,result) {
+  const name = result?.name || 'elemento'
+  const category = result?.category
+
+  if (category === 'Animal') {
+    const knowledge = getAnimalKnowledge(name)
+
+    if (knowledge) {
+      return `En la fotografía se observa una ${name.toLowerCase()}. Es un ${knowledge.type.toLowerCase()}. ${knowledge.diet} ${knowledge.behavior} Estos datos describen características generales de la especie, no comportamientos comprobados en la fotografía.`
+    }
+
+    return `En la fotografía se observa un animal identificado como ${name.toLowerCase()}. La identificación se basa en el análisis visual y puede requerir confirmación.`
+  }
+
+  if (category === 'Planta') {
+    return `En la fotografía se observa una planta identificada como ${name.toLowerCase()}. La identificación se basa en sus características visuales y puede requerir confirmación.`
+  }
+
   if (!detections.length) {
-    return 'No se reconocieron elementos mediante la detección automática. La fotografía podría necesitar mejor iluminación, enfoque o una perspectiva más clara para facilitar su análisis.'
+    return `En la fotografía se identifica posiblemente ${name.toLowerCase()}. No se detectaron suficientes elementos adicionales para describir la escena.`
   }
 
   const names = [...new Set(
@@ -753,13 +774,13 @@ function visionDescription(detections) {
       .map(item=>translateDetectedName(item.name))
   )]
 
-  const elements = names.length===1
-    ?names[0]
-    :names.length===2
-      ?`${names[0]} y ${names[1]}`
-      :`${names[0]}, ${names[1]} y ${names[2]}`
+  const elements = names.length === 1
+    ? names[0]
+    : names.length === 2
+      ? `${names[0]} y ${names[1]}`
+      : `${names.slice(0,-1).join(', ')} y ${names.at(-1)}`
 
-  return `La fotografía muestra ${elements}. YOLO reconoce estos elementos visuales; detalles como marca, modelo, material o contexto pueden requerir una revisión adicional.`
+  return `En la fotografía se observan ${elements}. El análisis reconoce estos elementos visuales, aunque algunos detalles pueden requerir una revisión adicional.`
 }
 
 // =====================================
@@ -1091,7 +1112,7 @@ export async function analyzeVisionImage(image,onProgress) {
 
     confidence,
 
-    description:visionDescription(detections)
+    description:visionDescription(detections,result)
   }
 }
 
