@@ -4,7 +4,7 @@ import {
   Camera,ImagePlus,ScanEye,RefreshCw,Trash2
 } from 'lucide-react'
 import {useApp} from './lib'
-import {identifyImage} from './analyzer'
+import {analyzeVisionImage} from './analyzer'
 
 const UNKNOWN='No reconocido(a)'
 
@@ -16,6 +16,7 @@ const labels={
   type:'Tipo',
   brand:'Marca',
   model:'Modelo',
+  breed:'Raza',
   originHabitat:'Origen o hábitat',
   material:'Material',
   function:'Función',
@@ -23,16 +24,41 @@ const labels={
   behavior:'Comportamiento',
   characteristics:'Características',
   care:'Cuidados',
+  confidence:'Puntuación de identificación',
   description:'Descripción'
 }
 
 const getFields=result=>{
   const category=(result.category||'').toLowerCase()
+  const name=(result.name||'').toLowerCase()
 
-  const common=['category','name']
+  const common=[
+    'category',
+    'name'
+  ]
+
+  if(category.includes('persona')){
+    return [
+      ...common,
+      'type',
+      'characteristics',
+      'description',
+      'confidence'
+    ]
+  }
 
   if(category.includes('planta')||category.includes('vegetal')){
-    return [...common,'scientificName','family','originHabitat','characteristics','care','description']
+    return [
+      ...common,
+      'type',
+      'scientificName',
+      'family',
+      'originHabitat',
+      'characteristics',
+      'care',
+      'description',
+      'confidence'
+    ]
   }
 
   if(
@@ -41,10 +67,32 @@ const getFields=result=>{
     category.includes('ave')||
     category.includes('reptil')
   ){
-    return [...common,'scientificName','family','originHabitat','diet','behavior','characteristics','description']
+    return [
+      ...common,
+      'type',
+      'scientificName',
+      'family',
+      'breed',
+      'originHabitat',
+      'diet',
+      'behavior',
+      'characteristics',
+      'description',
+      'confidence'
+    ]
   }
 
-  return [...common,'type','brand','model','material','function','characteristics','description']
+  return [
+    ...common,
+    'type',
+    'brand',
+    'model',
+    'material',
+    'function',
+    'characteristics',
+    'description',
+    'confidence'
+  ]
 }
 
 async function compressPhoto(file){
@@ -117,14 +165,20 @@ export default function Vision(){
     if(loading)return
 
     if(!selected.type.startsWith('image/')){
-      setError(t('Selecciona una imagen válida.','Select a valid image.'))
+      setError(t(
+        'Selecciona una imagen válida.',
+        'Select a valid image.'
+      ))
       return
     }
 
     setLoading(true)
     setError('')
     setResult(null)
-    setProgress(t('Preparando fotografía…','Preparing photo…'))
+    setProgress(t(
+      'Preparando fotografía…',
+      'Preparing photo…'
+    ))
 
     try{
       const compressed=await compressPhoto(selected)
@@ -136,9 +190,14 @@ export default function Vision(){
 
       setPreview(url)
       setProgress('')
+
     }catch{
-      setError(t('No se pudo preparar la fotografía.','Could not prepare the photo.'))
+      setError(t(
+        'No se pudo preparar la fotografía.',
+        'Could not prepare the photo.'
+      ))
       setProgress('')
+
     }finally{
       setLoading(false)
     }
@@ -150,18 +209,47 @@ export default function Vision(){
     setLoading(true)
     setError('')
     setResult(null)
-    setProgress(t('Preparando el modelo…','Preparing model…'))
+    setProgress(t(
+      'Preparando los modelos…',
+      'Preparing models…'
+    ))
 
     try{
-      const data=await identifyImage(preview,info=>{
-        if(info?.status==='progress'){
+      const data=await analyzeVisionImage(preview,info=>{
+        if(!info)return
+
+        if(info.status==='progress'){
           const name=info.file||'Modelo'
           const percent=Number.isFinite(info.progress)
             ?` ${Math.round(info.progress)}%`
             :''
           setProgress(`${t('Descargando','Downloading')} ${name}${percent}`)
-        }else if(info?.status==='done'){
-          setProgress(t('Modelo preparado. Analizando imagen…','Model ready. Analyzing image…'))
+
+        }else if(info.status==='download'){
+          const percent=Number.isFinite(info.progress)
+            ?` ${Math.round(info.progress)}%`
+            :''
+          setProgress(
+            `${t('Descargando YOLO26n','Downloading YOLO26n')}${percent}`
+          )
+
+        }else if(info.status==='loading'){
+          setProgress(t(
+            'Cargando modelo YOLO26n…',
+            'Loading YOLO26n model…'
+          ))
+
+        }else if(info.status==='generating'){
+          setProgress(t(
+            'Analizando elementos de la fotografía…',
+            'Analyzing image elements…'
+          ))
+
+        }else if(info.status==='done'){
+          setProgress(t(
+            'Procesamiento completado…',
+            'Processing completed…'
+          ))
         }
       })
 
@@ -169,18 +257,34 @@ export default function Vision(){
       setProgress('')
 
       const text=getFields(data)
-        .map(key=>`${labels[key]||key}: ${data[key]||UNKNOWN}`)
+        .map(key=>{
+          let value=data[key]||UNKNOWN
+
+          if(key==='confidence'){
+            value=`${value}% (puntuación relativa, no certeza comprobada)`
+          }
+
+          return `${labels[key]||key}: ${value}`
+        })
         .join('\n')
 
       await save('vision',text,null)
-      toast(t('Análisis completado','Analysis completed'))
+
+      toast(t(
+        'Análisis completado',
+        'Analysis completed'
+      ))
 
     }catch(e){
       setError(
         e?.message||
-        t('No se pudo analizar la imagen.','Could not analyze image.')
+        t(
+          'No se pudo analizar la imagen.',
+          'Could not analyze image.'
+        )
       )
       setProgress('')
+
     }finally{
       setLoading(false)
     }
@@ -204,8 +308,8 @@ export default function Vision(){
 
       <p className="muted">
         {t(
-          'Identifica plantas, animales, insectos y objetos a partir de una fotografía.',
-          'Identify plants, animals, insects and objects from a photograph.'
+          'Identifica plantas, animales, insectos y objetos mediante inteligencia artificial.',
+          'Identify plants, animals, insects and objects using artificial intelligence.'
         )}
       </p>
 
@@ -247,7 +351,10 @@ export default function Vision(){
 
       {preview&&(
         <div className="vision-preview">
-          <img src={preview} alt="Imagen seleccionada"/>
+          <img
+            src={preview}
+            alt="Imagen seleccionada"
+          />
         </div>
       )}
 
@@ -262,13 +369,17 @@ export default function Vision(){
               ?<RefreshCw className="spin"/>
               :<ScanEye/>
             }
+
             {loading
               ?t('Analizando…','Analyzing…')
               :t('Analizar imagen','Analyze image')
             }
           </button>
 
-          <button onClick={clear} disabled={loading}>
+          <button
+            onClick={clear}
+            disabled={loading}
+          >
             <Trash2/>
             {t('Eliminar imagen','Remove image')}
           </button>
@@ -278,42 +389,86 @@ export default function Vision(){
       {loading&&(
         <div className="vision-progress" role="status">
           <span className="spin"/>
-          <span>{progress||t('Analizando imagen…','Analyzing image…')}</span>
+          <span>
+            {progress||t(
+              'Analizando imagen…',
+              'Analyzing image…'
+            )}
+          </span>
         </div>
       )}
 
       {error&&(
-        <p className="error" role="alert">{error}</p>
+        <p className="error" role="alert">
+          {error}
+        </p>
       )}
 
       {result&&(
         <section className="vision-result">
-          <h2>{t('Resultado de identificación','Identification result')}</h2>
+
+          <h2>
+            {t(
+              'Resultado de identificación',
+              'Identification result'
+            )}
+          </h2>
 
           <div className="vision-fields">
             {getFields(result).map(key=>(
-              <article className="vision-field" key={key}>
-                <span className="muted">{labels[key]||key}</span>
-                <p>{result[key]||UNKNOWN}</p>
+              <article
+                className="vision-field"
+                key={key}
+              >
+                <span className="muted">
+                  {labels[key]||key}
+                </span>
+
+                <p>
+                  {key==='confidence'
+                    ?`${result[key]??0}%`
+                    :result[key]||UNKNOWN
+                  }
+                </p>
+
+                {key==='confidence'&&Number(result[key])<2&&(
+                  <span className="muted">
+                    {t(
+                      'Puntuación inferior al 2 %. Identificación muy poco fiable.',
+                      'Score below 2%. Very unreliable identification.'
+                    )}
+                  </span>
+                )}
               </article>
             ))}
           </div>
 
           <p className="vision-warning">
-            <strong>{t('Aviso sobre la identificación','Identification notice')}</strong>
+            <strong>
+              {t(
+                'Aviso sobre la identificación',
+                'Identification notice'
+              )}
+            </strong>
             <br/>
             {t(
-              'La información proporcionada es orientativa y puede contener imprecisiones. La identificación no siempre es 100 % segura; verifica los datos importantes con una fuente especializada.',
-              'The information provided is for guidance and may contain inaccuracies. Identification is not always 100% reliable; verify important details with a specialized source.'
+              'La puntuación es relativa y no representa una certeza científica. YOLO reconoce clases de objetos conocidas, pero puede omitir elementos o confundirlos. Las marcas, modelos, materiales y razas no siempre pueden determinarse.',
+              'The score is relative and does not represent scientific certainty. YOLO recognizes known object classes but may miss or confuse elements. Brands, models, materials and breeds cannot always be determined.'
             )}
           </p>
+
         </section>
       )}
 
       {!preview&&!loading&&(
         <div className="empty">
           <ScanEye size={32}/>
-          <p>{t('Selecciona una fotografía para comenzar.','Choose a photo to get started.')}</p>
+          <p>
+            {t(
+              'Selecciona una fotografía para comenzar.',
+              'Choose a photo to get started.'
+            )}
+          </p>
         </div>
       )}
 
