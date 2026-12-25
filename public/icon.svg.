@@ -1,44 +1,26 @@
+
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <defs>
-    <linearGradient id="bg" x2="1" y2="1">
-      <stop stop-color="#101f46"/>
-      <stop offset="1" stop-color="#020611"/>
-    </linearGradient>
-    <linearGradient id="neon" x2="1" y2="1">
-      <stop stop-color="#22e4ff"/>
-      <stop offset=".5" stop-color="#2563ff"/>
-      <stop offset="1" stop-color="#a855f7"/>
-    </linearGradient>
-    <radialGradient id="core">
-      <stop stop-color="#fff"/>
-      <stop offset=".2" stop-color="#22e4ff"/>
-      <stop offset=".7" stop-color="#1648bd"/>
-      <stop offset="1" stop-color="#050a16"/>
-    </radialGradient>
-    <filter id="glow">
-      <feGaussianBlur stdDeviation="8" result="blur"/>
-      <feMerge>
-        <feMergeNode in="blur"/>
-        <feMergeNode in="SourceGraphic"/>
-      </feMerge>
-    </filter>
-  </defs>
-
-  <rect width="512" height="512" rx="100" fill="url(#bg)"/>
-
-  <g fill="none" stroke="url(#neon)" filter="url(#glow)">
-    <circle cx="256" cy="220" r="155" stroke-width="5" stroke-dasharray="35 12"/>
-    <circle cx="256" cy="220" r="130" stroke-width="9"/>
-    <circle cx="256" cy="220" r="105" stroke-width="3"/>
-  </g>
-
-  <circle cx="256" cy="220" r="85" fill="url(#core)" stroke="#22e4ff" stroke-width="4" filter="url(#glow)"/>
-  <circle cx="256" cy="220" r="43" fill="#020611" stroke="#22e4ff" stroke-width="3"/>
-  <circle cx="232" cy="194" r="13" fill="#fff"/>
-
-  <g stroke="#22e4ff" stroke-width="5" fill="none">
-    <path d="M256 38 V65 M256 375 V402 M74 220 H101 M411 220 H438"/>
-  </g>
-
-  <text x="256" y="455" text-anchor="middle" font-family="Arial,sans-serif" font-size="39" font-weight="bold" letter-spacing="1.5" fill="#e6f1ff">LENS AI-E..K</text>
+<defs>
+<linearGradient id="bg" x2="1" y2="1"><stop stop-color="#252629"/><stop offset="1" stop-color="#020203"/></linearGradient>
+<linearGradient id="metal" x2="1" y2="1"><stop stop-color="#fff"/><stop offset=".5" stop-color="#55585c"/><stop offset="1" stop-color="#191a1d"/></linearGradient>
+<linearGradient id="gold" x2="1" y2="1"><stop stop-color="#fff0a5"/><stop offset=".5" stop-color="#ffbd42"/><stop offset="1" stop-color="#d96b12"/></linearGradient>
+<radialGradient id="glass" cx=".3" cy=".2" r=".9"><stop stop-color="#fff" stop-opacity=".8"/><stop offset=".3" stop-color="#85888c" stop-opacity=".4"/><stop offset="1" stop-color="#030405"/></radialGradient>
+<radialGradient id="lens"><stop stop-color="#ffcf65"/><stop offset=".3" stop-color="#33291b"/><stop offset="1" stop-color="#000"/></radialGradient>
+<filter id="glow"><feGaussianBlur stdDeviation="6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+</defs>
+<rect width="512" height="512" rx="105" fill="url(#bg)"/>
+<circle cx="256" cy="242" r="170" fill="none" stroke="url(#metal)" stroke-width="12"/>
+<circle cx="256" cy="242" r="145" fill="#111214" stroke="#65676b" stroke-width="5"/>
+<circle cx="256" cy="242" r="125" fill="none" stroke="url(#gold)" stroke-width="3" stroke-dasharray="55 18"/>
+<circle cx="256" cy="242" r="105" fill="url(#glass)" stroke="#aaa" stroke-opacity=".6" stroke-width="5"/>
+<circle cx="256" cy="242" r="82" fill="#090a0c" stroke="#777" stroke-width="3"/>
+<circle cx="256" cy="242" r="67" fill="url(#lens)" stroke="#d69a42" stroke-width="3"/>
+<circle cx="256" cy="242" r="32" fill="#020203" stroke="#a16b2e" stroke-width="3"/>
+<path d="M190 204 Q207 157 253 157 M205 180 Q230 163 249 166" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" opacity=".7"/>
+<path d="M303 310 Q331 293 338 264" fill="none" stroke="#ffca63" stroke-width="5" opacity=".7" filter="url(#glow)"/>
+<g fill="none" stroke="url(#gold)" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" filter="url(#glow)">
+<path d="M91 125 V90 Q91 78 103 78 H138 M374 78 H409 Q421 78 421 90 V125"/>
+<path d="M91 359 V394 Q91 406 103 406 H138 M374 406 H409 Q421 406 421 394 V359"/>
+</g>
+<g fill="#ffe3a0"><circle cx="256" cy="64" r="4"/><circle cx="256" cy="420" r="4"/></g>
 </svg>
