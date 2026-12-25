@@ -176,7 +176,6 @@ async function getYoloModel(onProgress) {
       let cachedResponse = await cache.match(YOLO_URL)
       let model = null
 
-      // Primero intenta utilizar el modelo guardado.
       if (cachedResponse) {
         try {
           const cachedBlob = await cachedResponse.blob()
@@ -202,7 +201,6 @@ async function getYoloModel(onProgress) {
         }
       }
 
-      // Descarga una copia nueva si no existe una válida.
       try {
         onProgress?.({
           status:'download',
@@ -217,7 +215,6 @@ async function getYoloModel(onProgress) {
 
         model = await loadYoloBlob(blob)
 
-        // Guardar únicamente después de cargar correctamente.
         try {
           await cache.put(
             YOLO_URL,
@@ -411,7 +408,7 @@ async function getCandidateEmbeddings(models) {
 }
 
 // =====================================
-// CLASIFICADOR COMPARTIDO CON VISION AI
+// CLASIFICADOR COMPARTIDO
 // =====================================
 
 export async function identifyImage(image,onProgress) {
@@ -568,7 +565,7 @@ export async function detectObjects(image,onProgress) {
 }
 
 // =====================================
-// DESCRIPCIÓN GENERAL SIN OTRO MODELO
+// DESCRIPCIÓN GENERAL PARA IMAGE ANALYZER
 // =====================================
 
 const SPANISH_LABELS = {
@@ -724,6 +721,167 @@ export async function describeImage(
       }
     }
   })
+}
+
+// =====================================
+// VISION AI: DESCRIPCIÓN SIN CAJAS
+// =====================================
+
+function loadVisionImage(src) {
+  return new Promise((resolve,reject)=>{
+    const image = new Image()
+
+    image.onload = ()=>resolve(image)
+
+    image.onerror = ()=>reject(
+      new Error('No se pudo preparar la imagen para YOLO.')
+    )
+
+    image.src = src
+  })
+}
+
+function visionDescription(detections) {
+  if (!detections.length) {
+    return 'No se reconocieron elementos mediante la detección automática. La fotografía podría necesitar mejor iluminación, enfoque o una perspectiva más clara para facilitar su análisis.'
+  }
+
+  const names = [...new Set(
+    detections
+      .slice(0,3)
+      .map(item=>translateDetectedName(item.name))
+  )]
+
+  const elements = names.length===1
+    ?names[0]
+    :names.length===2
+      ?`${names[0]} y ${names[1]}`
+      :`${names[0]}, ${names[1]} y ${names[2]}`
+
+  return `La fotografía muestra ${elements}. YOLO reconoce estos elementos visuales; detalles como marca, modelo, material o contexto pueden requerir una revisión adicional.`
+}
+
+function visionFunction(name) {
+  const functions = {
+    smartphone:'Comunicación y uso de aplicaciones.',
+    cell_phone:'Comunicación y uso de aplicaciones.',
+    laptop:'Procesamiento de información y trabajo digital.',
+    computer:'Procesamiento de información y trabajo digital.',
+    backpack:'Transportar objetos personales.',
+    bottle:'Contener líquidos.',
+    cup:'Contener bebidas.',
+    chair:'Permitir sentarse.',
+    car:'Transporte de personas o carga.',
+    bicycle:'Transporte mediante pedales.',
+    potted_plant:'Uso ornamental o decorativo.',
+    dog:'Animal doméstico de compañía.',
+    cat:'Animal doméstico de compañía.',
+    person:'No aplica.'
+  }
+
+  return functions[name]||UNKNOWN
+}
+
+function visionType(name) {
+  const types = {
+    smartphone:'Teléfono inteligente',
+    cell_phone:'Teléfono móvil',
+    laptop:'Computadora portátil',
+    backpack:'Mochila',
+    car:'Automóvil',
+    bicycle:'Bicicleta',
+    potted_plant:'Planta ornamental en maceta',
+    dog:'Perro doméstico',
+    cat:'Gato doméstico',
+    person:'Ser humano'
+  }
+
+  return types[name]||UNKNOWN
+}
+
+export async function analyzeVisionImage(image,onProgress) {
+  if (!image) {
+    throw new Error('No se recibió una fotografía.')
+  }
+
+  const result = await identifyImage(image,onProgress)
+
+  const imageElement = await loadVisionImage(image)
+
+  const detections = await runExclusive(async()=>{
+    try {
+      return await detectObjectsInternal(
+        imageElement,
+        onProgress
+      )
+    } finally {
+      await releaseYoloModel()
+    }
+  })
+
+  const bestDetection = detections[0] || null
+
+  const personDetection = detections.find(
+    item=>String(item.name).toLowerCase()==='person'
+  )
+
+  const dogDetection = detections.find(
+    item=>String(item.name).toLowerCase()==='dog'
+  )
+
+  // La detección de persona tiene prioridad.
+  if (personDetection) {
+    return {
+      category:'Persona',
+      name:'Persona',
+      scientificName:UNKNOWN,
+      family:UNKNOWN,
+      type:'Ser humano',
+      brand:UNKNOWN,
+      model:UNKNOWN,
+      breed:'No aplica',
+      originHabitat:UNKNOWN,
+      material:UNKNOWN,
+      function:'No aplica',
+      diet:UNKNOWN,
+      behavior:UNKNOWN,
+      characteristics:'Se detectó una persona en la fotografía.',
+      care:UNKNOWN,
+      confidence:Math.round(personDetection.score*100),
+      description:'La fotografía muestra una persona. El sistema reconoce la presencia humana, pero no identifica su identidad ni determina características personales.'
+    }
+  }
+
+  const relativeScore = Number(
+    result.characteristics?.match(/[\d.]+/)?.[0]||0
+  )
+
+  const confidence = Math.max(
+    0,
+    Math.min(100,Math.round(relativeScore))
+  )
+
+  const detectedName = bestDetection?.name||''
+
+  const type = visionType(detectedName)
+
+  return {
+    ...result,
+
+    type:type!==UNKNOWN
+      ?type
+      :result.type,
+
+    function:visionFunction(detectedName),
+
+    breed:dogDetection
+      ?'Raza no identificada con precisión'
+      :'Solo en perros',
+
+    confidence,
+
+    description:visionDescription(detections)
+  }
 }
 
 // =====================================
