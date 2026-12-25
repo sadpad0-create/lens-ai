@@ -1,4 +1,3 @@
-
 import {
   AutoTokenizer,
   AutoProcessor,
@@ -22,6 +21,7 @@ import {OBJECTS} from './data/objects.js'
 import {INSECTS} from './data/insects.js'
 import {ANIMALS} from './data/animals.js'
 
+import {getPlantKnowledge} from './knowledge/plants.js'
 import {getInsectKnowledge} from './knowledge/insects.js'
 import {getAnimalKnowledge} from './knowledge/animals.js'
 
@@ -65,17 +65,21 @@ async function getClassifier(onProgress){
       const tokenizer=await AutoTokenizer.from_pretrained(
         MOBILE_MODEL,{progress_callback:onProgress}
       )
+
       const textModel=await CLIPTextModelWithProjection.from_pretrained(
         MOBILE_MODEL,{progress_callback:onProgress}
       )
+
       const processor=await AutoProcessor.from_pretrained(
         MOBILE_MODEL,{progress_callback:onProgress}
       )
+
       const visionModel=await CLIPVisionModelWithProjection.from_pretrained(
         MOBILE_MODEL,{progress_callback:onProgress}
       )
 
       classifier={tokenizer,textModel,processor,visionModel}
+
       return classifier
     })().catch(error=>{
       classifierPromise=null
@@ -86,7 +90,6 @@ async function getClassifier(onProgress){
   return classifierPromise
 }
 
-// CAMBIO: comprobar directamente el clasificador cargado.
 function requireMobileCLIP(){
   if(!classifier){
     throw new Error('MobileCLIP S0 no está preparado. Ve a AI Lab y verifica ese modelo.')
@@ -104,7 +107,9 @@ const CANDIDATES=[
   ...OBJECTS
 ]
 
-const CANDIDATE_MAP=new Map(CANDIDATES.map(item=>[item.label,item]))
+const CANDIDATE_MAP=new Map(
+  CANDIDATES.map(item=>[item.label,item])
+)
 
 // =====================================
 // EMBEDDINGS
@@ -117,13 +122,16 @@ async function getCandidateEmbeddings(models){
         CANDIDATES.map(item=>item.label),
         {padding:'max_length',truncation:true}
       )
+
       const output=await models.textModel(inputs)
+
       return output.text_embeds.normalize().tolist()
     })().catch(error=>{
       candidateEmbeddingsPromise=null
       throw error
     })
   }
+
   return candidateEmbeddingsPromise
 }
 
@@ -191,30 +199,40 @@ async function getDogBreedEmbeddings(models){
         DOG_BREEDS.map(item=>item.label),
         {padding:'max_length',truncation:true}
       )
+
       const output=await models.textModel(inputs)
+
       return output.text_embeds.normalize().tolist()
     })().catch(error=>{
       dogBreedEmbeddingsPromise=null
       throw error
     })
   }
+
   return dogBreedEmbeddingsPromise
 }
 
 async function identifyDogBreed(image){
   requireMobileCLIP()
+
   const models=classifier
   const embeddings=await getDogBreedEmbeddings(models)
+
   const input=await RawImage.read(image)
   const processed=await models.processor(input)
   const output=await models.visionModel(processed)
+
   const vectors=output.image_embeds.normalize().tolist()
 
   if(!vectors?.length)return null
 
-  const scores=softmax(embeddings.map(vector=>100*dot(vectors[0],vector)))
+  const scores=softmax(
+    embeddings.map(vector=>100*dot(vectors[0],vector))
+  )
+
   const predictions=scores.map((score,index)=>({
-    name:DOG_BREEDS[index].name,score
+    name:DOG_BREEDS[index].name,
+    score
   })).sort((a,b)=>b.score-a.score)
 
   if(!predictions.length)return null
@@ -231,34 +249,45 @@ async function identifyDogBreed(image){
 
 export async function identifyImage(image,onProgress){
   if(!image)throw new Error('No se recibió una fotografía.')
+
   requireMobileCLIP()
 
   const models=classifier
+
   onProgress?.({status:'generating'})
 
   const embeddings=await getCandidateEmbeddings(models)
+
   const input=await RawImage.read(image)
   const processed=await models.processor(input)
   const output=await models.visionModel(processed)
+
   const vectors=output.image_embeds.normalize().tolist()
 
-  if(!vectors?.length)throw new Error('No se pudo procesar la fotografía.')
+  if(!vectors?.length){
+    throw new Error('No se pudo procesar la fotografía.')
+  }
 
   const probabilities=softmax(
     embeddings.map(vector=>100*dot(vectors[0],vector))
   )
 
   const predictions=probabilities.map((score,index)=>({
-    label:CANDIDATES[index].label,score
+    label:CANDIDATES[index].label,
+    score
   })).sort((a,b)=>b.score-a.score)
 
   const best=predictions[0]
+
   if(!best||!Number.isFinite(best.score)){
     throw new Error('No se pudo reconocer la imagen.')
   }
 
   const identified=CANDIDATE_MAP.get(best.label)
-  if(!identified)throw new Error('No se pudo interpretar la identificación.')
+
+  if(!identified){
+    throw new Error('No se pudo interpretar la identificación.')
+  }
 
   const alternatives=predictions.slice(1,4)
     .map(item=>CANDIDATE_MAP.get(item.label)?.name)
@@ -266,28 +295,51 @@ export async function identifyImage(image,onProgress){
 
   onProgress?.({status:'done'})
 
-  const insect=getInsectKnowledge(identified.name)
+  const plant=identified.category==='Planta'
+    ?getPlantKnowledge(identified.name)
+    :null
+
+  const insect=identified.category==='Insecto'
+    ?getInsectKnowledge(identified.name)
+    :null
+
+  const animal=identified.category==='Animal'
+    ?getAnimalKnowledge(identified.name)
+    :null
+
+  const knowledge=plant||insect||animal
 
   return {
     category:identified.category,
     name:identified.name,
-    scientificName:insect?.scientificName||UNKNOWN,
-    family:insect?.family||UNKNOWN,
-    type:insect?.type||UNKNOWN,
+
+    scientificName:knowledge?.scientificName||UNKNOWN,
+    family:knowledge?.family||UNKNOWN,
+    type:knowledge?.type||UNKNOWN,
     order:insect?.order||UNKNOWN,
+
     brand:UNKNOWN,
     model:UNKNOWN,
     breed:UNKNOWN,
-    originHabitat:insect?.originHabitat||UNKNOWN,
+
+    originHabitat:knowledge?.originHabitat||UNKNOWN,
+
     material:UNKNOWN,
     function:UNKNOWN,
-    diet:insect?.diet||UNKNOWN,
-    behavior:insect?.behavior||UNKNOWN,
+
+    diet:animal?.diet||insect?.diet||UNKNOWN,
+    behavior:animal?.behavior||insect?.behavior||UNKNOWN,
     lifeCycle:insect?.lifeCycle||UNKNOWN,
-    characteristics:insect?.characteristics||
+
+    characteristics:knowledge?.characteristics||
       `Puntuación relativa: ${Math.round(best.score*100)}%.`,
-    care:UNKNOWN,
-    description:alternatives?`Otras posibilidades: ${alternatives}.`:UNKNOWN
+
+    uses:plant?.uses||UNKNOWN,
+    care:plant?.care||UNKNOWN,
+
+    description:alternatives
+      ?`Otras posibilidades: ${alternatives}.`
+      :UNKNOWN
   }
 }
 
@@ -307,8 +359,11 @@ async function detectObjectsInternal(image,onProgress){
 export async function detectObjects(image,onProgress){
   return runExclusive(async()=>{
     if(!image)throw new Error('No se recibió una imagen.')
+
     const boxes=await detectObjectsInternal(image,onProgress)
+
     onProgress?.({status:'done'})
+
     return boxes
   })
 }
@@ -351,6 +406,7 @@ const SPANISH_LABELS={
 
 function translateDetectedName(name){
   const key=String(name||'Objeto').toLowerCase().trim().replaceAll(' ','_')
+
   return SPANISH_LABELS[key]||String(name||'objeto')
 }
 
@@ -360,6 +416,7 @@ function buildGeneralDescription(detections=[]){
   }
 
   const counts=new Map()
+
   for(const detection of detections){
     const name=translateDetectedName(detection.name)
     counts.set(name,(counts.get(name)||0)+1)
@@ -377,14 +434,18 @@ function buildGeneralDescription(detections=[]){
 
 export async function describeImage(image,onProgress,previousDetections=null){
   return runExclusive(async()=>{
-    if(!image&&!previousDetections)throw new Error('No se recibió una fotografía.')
+    if(!image&&!previousDetections){
+      throw new Error('No se recibió una fotografía.')
+    }
 
     const detections=Array.isArray(previousDetections)
       ?previousDetections
       :await detectObjectsInternal(image,onProgress)
 
     const description=buildGeneralDescription(detections)
+
     onProgress?.({status:'done'})
+
     return description
   })
 }
@@ -396,8 +457,13 @@ export async function describeImage(image,onProgress,previousDetections=null){
 function loadVisionImage(src){
   return new Promise((resolve,reject)=>{
     const image=new Image()
+
     image.onload=()=>resolve(image)
-    image.onerror=()=>reject(new Error('No se pudo preparar la imagen para YOLO.'))
+
+    image.onerror=()=>reject(
+      new Error('No se pudo preparar la imagen para YOLO.')
+    )
+
     image.src=src
   })
 }
@@ -421,33 +487,49 @@ function visionDescription(detections,result){
   const name=result?.name||'elemento'
   const category=result?.category
 
-  if(category==='Animal'){
-    const knowledge=getAnimalKnowledge(name)
-    if(knowledge){
-      return `En la fotografía se observa ${getSpanishArticle(name)} ${name.toLowerCase()}. Es ${knowledge.type.toLowerCase()}. Su alimentación es ${knowledge.diet.toLowerCase()} ${knowledge.behavior}`
-    }
-    return `En la fotografía se observa un animal identificado como ${name.toLowerCase()}. La identificación se basa en el análisis visual y puede requerir confirmación.`
-  }
-
+  // PLANTAS
   if(category==='Planta'){
+    const knowledge=getPlantKnowledge(name)
+
+    if(knowledge){
+      return `En la fotografía se observa una planta identificada como ${name.toLowerCase()}. Su nombre científico es ${knowledge.scientificName}. Pertenece a la familia ${knowledge.family}. ${knowledge.characteristics} ${knowledge.originHabitat}`
+    }
+
     return `En la fotografía se observa una planta identificada como ${name.toLowerCase()}. La identificación visual puede requerir confirmación.`
   }
 
+  // ANIMALES
+  if(category==='Animal'){
+    const knowledge=getAnimalKnowledge(name)
+
+    if(knowledge){
+      return `En la fotografía se observa ${getSpanishArticle(name)} ${name.toLowerCase()}. Es ${knowledge.type.toLowerCase()}. Su alimentación es ${knowledge.diet.toLowerCase()} ${knowledge.behavior}`
+    }
+
+    return `En la fotografía se observa un animal identificado como ${name.toLowerCase()}. La identificación se basa en el análisis visual y puede requerir confirmación.`
+  }
+
+  // INSECTOS
   if(category==='Insecto'){
     const knowledge=getInsectKnowledge(name)
+
     if(knowledge){
       return `En la fotografía se observa ${getSpanishArticle(name)} ${name.toLowerCase()}. Es ${knowledge.type.toLowerCase()} del orden ${knowledge.order}. ${knowledge.characteristics} ${knowledge.behavior}`
     }
+
     return `En la fotografía se observa un insecto identificado como ${name.toLowerCase()}. La identificación puede requerir confirmación.`
   }
 
+  // OBJETOS
   if(category==='Objeto'){
     const description=OBJECT_DESCRIPTIONS[name]
+
     return description
       ?`En la fotografía se observa ${getSpanishArticle(name)} ${name.toLowerCase()}. ${description}`
       :`En la fotografía se observa ${getSpanishArticle(name)} ${name.toLowerCase()}. El sistema reconoce el objeto visualmente, pero no confirma su marca, modelo ni material.`
   }
 
+  // DESCRIPCIÓN GENERAL
   if(!detections.length){
     return `En la fotografía se identifica posiblemente ${name.toLowerCase()}. No se detectaron suficientes elementos adicionales.`
   }
@@ -476,6 +558,7 @@ export async function analyzeVisionImage(image,onProgress){
   const result=await identifyImage(image,onProgress)
 
   let dogBreed=null
+
   if(result.category==='Animal'&&result.name==='Perro'){
     try{
       dogBreed=await identifyDogBreed(image)
@@ -520,7 +603,14 @@ export async function analyzeVisionImage(image,onProgress){
     result.characteristics?.match(/[\d.]+/)?.[0]||0
   )
 
-  const confidence=Math.max(0,Math.min(100,Math.round(relativeScore)))
+  const confidence=Math.max(
+    0,
+    Math.min(100,Math.round(relativeScore))
+  )
+
+  const plant=result.category==='Planta'
+    ?getPlantKnowledge(result.name)
+    :null
 
   const knowledge=result.category==='Animal'
     ?getAnimalKnowledge(result.name)
@@ -532,7 +622,9 @@ export async function analyzeVisionImage(image,onProgress){
 
   const isObject=result.category==='Objeto'
 
-  const type=knowledge?.type||
+  const type=
+    plant?.type||
+    knowledge?.type||
     insect?.type||
     (isObject?CANDIDATE_TYPES[result.name]||'Objeto':result.type)
 
@@ -542,10 +634,17 @@ export async function analyzeVisionImage(image,onProgress){
 
   return {
     ...result,
+
+    ...(plant||{}),
     ...(knowledge||{}),
     ...(insect||{}),
+
     type,
-    function:knowledge||insect?'No aplica.':objectFunction,
+
+    function:plant||knowledge||insect
+      ?'No aplica.'
+      :objectFunction,
+
     breed:result.name==='Perro'
       ?dogBreed
         ?`Posible raza: ${dogBreed.name}${dogBreed.alternatives.length
@@ -553,7 +652,9 @@ export async function analyzeVisionImage(image,onProgress){
           :''}`
         :'Raza no identificada'
       :'Solo en perros',
+
     confidence,
+
     description:visionDescription(detections,result)
   }
 }
@@ -572,12 +673,16 @@ export async function preloadAnalyzerModel(id,onProgress){
 
     if(id==='analyzer:mobileclip'){
       report({status:'loading'})
+
       try{
         const models=await getClassifier(report)
+
         await getCandidateEmbeddings(models)
 
         mobileclipReady=true
+
         report({status:'ready',progress:100})
+
         return true
       }catch(error){
         mobileclipReady=false
