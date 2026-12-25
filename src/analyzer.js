@@ -497,3 +497,257 @@ const INSECT_KNOWLEDGE={
     order:'Diptera',
     originHabitat:'Ambientes urbanos, rurales y lugares con materia orgánica.',
     diet:'Sustancias orgánicas líquidas o disueltas.',
+  'Salivazo':{
+    scientificName:'Cercopoidea',
+    family:'Cercopidae y otras familias',
+    type:'Insecto hemíptero',
+    order:'Hemiptera',
+    originHabitat:'Pastos, cultivos y otras plantas.',
+    diet:'Savia vegetal.',
+    behavior:'Las ninfas producen espuma protectora sobre las plantas.',
+    lifeCycle:'Metamorfosis incompleta.',
+    characteristics:'Las ninfas suelen quedar cubiertas por una espuma similar a saliva.'
+  },
+  'Membrácido':{
+    scientificName:'Membracidae',
+    family:'Membracidae',
+    type:'Insecto hemíptero',
+    order:'Hemiptera',
+    originHabitat:'Árboles, arbustos y otras plantas.',
+    diet:'Savia vegetal.',
+    behavior:'Algunas especies mantienen asociaciones con hormigas.',
+    lifeCycle:'Metamorfosis incompleta.',
+    characteristics:'Presenta un pronoto con formas y prolongaciones variadas.'
+  },
+  'Cochinilla':{
+    scientificName:'Coccoidea',
+    family:'Varias familias',
+    type:'Insecto hemíptero',
+    order:'Hemiptera',
+    originHabitat:'Hojas, tallos y raíces de plantas.',
+    diet:'Savia vegetal.',
+    behavior:'Muchas especies permanecen adheridas a la planta.',
+    lifeCycle:'Desarrollo variable según el grupo.',
+    characteristics:'Muchas hembras tienen aspecto de escama.'
+  },
+  'Mosca blanca':{
+    scientificName:'Aleyrodidae',
+    family:'Aleyrodidae',
+    type:'Insecto hemíptero',
+    order:'Hemiptera',
+    originHabitat:'Hojas de plantas y cultivos.',
+    diet:'Savia vegetal.',
+    behavior:'Los adultos vuelan en grupo cuando la planta es perturbada.',
+    lifeCycle:'Desarrollo con etapas juveniles adheridas a las hojas.',
+    characteristics:'Es pequeña y suele tener alas blanquecinas.'
+  },
+  'Minador de hojas':{
+    scientificName:'Varias especies',
+    family:'Varias familias',
+    type:'Insecto minador',
+    order:'Diptera, Lepidoptera o Coleoptera según la especie',
+    originHabitat:'Hojas de plantas y cultivos.',
+    diet:'Los estados larvarios consumen tejidos internos de las hojas.',
+    behavior:'Forma galerías o minas en el interior de las hojas.',
+    lifeCycle:'Variable según la especie.',
+    characteristics:'Se reconoce por las galerías que pueden aparecer en las hojas.'
+  },
+  'Chinche de calabaza':{
+    scientificName:'Anasa tristis',
+    family:'Coreidae',
+    type:'Insecto hemíptero',
+    order:'Hemiptera',
+    originHabitat:'Cultivos de cucurbitáceas.',
+    diet:'Savia y tejidos de plantas de la familia de las calabazas.',
+    behavior:'Se alimenta de hojas y tallos.',
+    lifeCycle:'Metamorfosis incompleta.',
+    characteristics:'Tiene cuerpo alargado y piezas bucales succionadoras.'
+  },
+  'Chinche apestosa':{
+    scientificName:'Pentatomidae',
+    family:'Pentatomidae',
+    type:'Insecto hemíptero',
+    order:'Hemiptera',
+    originHabitat:'Cultivos, jardines y vegetación.',
+    diet:'Variable; muchas especies consumen savia o semillas y otras son depredadoras.',
+    behavior:'Puede liberar sustancias olorosas como defensa.',
+    lifeCycle:'Metamorfosis incompleta.',
+    characteristics:'Muchas especies tienen cuerpo con forma de escudo.'
+  },
+  'Chinche de cama':{
+    scientificName:'Cimex lectularius',
+    family:'Cimicidae',
+    type:'Insecto hemíptero',
+    order:'Hemiptera',
+    originHabitat:'Refugios cercanos a los lugares donde descansan sus hospedadores.',
+    diet:'Sangre.',
+    behavior:'Suele permanecer escondida y alimentarse durante la noche.',
+    lifeCycle:'Metamorfosis incompleta.',
+    characteristics:'Tiene cuerpo pequeño, ovalado y aplanado.'
+  },
+  'Escarabajo estafilínido':{
+    scientificName:'Staphylinidae',
+    family:'Staphylinidae',
+    type:'Insecto coleóptero',
+    order:'Coleoptera',
+    originHabitat:'Suelos, hojarasca y materia orgánica.',
+    diet:'Variable; muchas especies son depredadoras.',
+    behavior:'Se desplaza rápidamente entre restos vegetales.',
+    lifeCycle:'Metamorfosis completa.',
+    characteristics:'Tiene élitros cortos que dejan expuesta parte del abdomen.'
+  },
+  'Escarabajo terrestre':{
+    scientificName:'Carabidae',
+    family:'Carabidae',
+    type:'Insecto coleóptero',
+    order:'Coleoptera',
+    originHabitat:'Suelos, campos, bosques y jardines.',
+    diet:'Muchas especies son depredadoras de otros invertebrados.',
+    behavior:'Suele desplazarse por el suelo.',
+    lifeCycle:'Metamorfosis completa.',
+    characteristics:'Tiene patas adaptadas para correr.'
+  },
+  'Escarabajo longicornio':{
+    scientificName:'Cerambycidae',
+    family:'Cerambycidae',
+    type:'Insecto coleóptero',
+    order:'Coleoptera',
+    originHabitat:'Bosques y zonas con árboles.',
+    diet:'Las larvas suelen alimentarse de madera o tejidos vegetales.',
+    behavior:'Muchas larvas viven dentro de troncos o ramas.',
+    lifeCycle:'Metamorfosis completa.',
+    characteristics:'Destaca por sus antenas largas.'
+  },
+  'Escarabajo joya':{
+    scientificName:'Buprestidae',
+    family:'Buprestidae',
+    type:'Insecto coleóptero',
+    order:'Coleoptera',
+    originHabitat:'Bosques, árboles y vegetación.',
+    diet:'Las larvas suelen desarrollarse en tejidos vegetales; los adultos pueden consumir hojas.',
+    behavior:'Algunas especies presentan colores metálicos.',
+    lifeCycle:'Metamorfosis completa.',
+    characteristics:'Puede tener brillo metálico intenso.'
+  },
+  'Escarabajo vesicante':{
+    scientificName:'Meloidae',
+    family:'Meloidae',
+    type:'Insecto coleóptero',
+    order:'Coleoptera',
+    originHabitat:'Praderas, campos y vegetación.',
+    diet:'Variable según la fase de vida y especie.',
+    behavior:'Algunas especies producen sustancias defensivas.',
+    lifeCycle:'Metamorfosis completa.',
+    characteristics:'Pertenece a una familia de escarabajos con defensas químicas.'
+  },
+  'Escarabajo soldado':{
+    scientificName:'Cantharidae',
+    family:'Cantharidae',
+    type:'Insecto coleóptero',
+    order:'Coleoptera',
+    originHabitat:'Flores, praderas y vegetación.',
+    diet:'Los adultos pueden consumir néctar y pequeños insectos.',
+    behavior:'Frecuenta flores y puede actuar como depredador.',
+    lifeCycle:'Metamorfosis completa.',
+    characteristics:'Suele tener cuerpo alargado y élitros relativamente blandos.'
+  }
+}
+
+function getInsectKnowledge(name){
+  return INSECT_KNOWLEDGE[name]||null
+}
+
+// =====================================
+// EMBEDDINGS
+// =====================================
+
+async function getCandidateEmbeddings(models){
+  if(!candidateEmbeddingsPromise){
+    candidateEmbeddingsPromise=(async()=>{
+      const inputs=models.tokenizer(
+        CANDIDATES.map(item=>item.label),
+        {padding:'max_length',truncation:true}
+      )
+      const output=await models.textModel(inputs)
+      return output.text_embeds.normalize().tolist()
+    })().catch(error=>{
+      candidateEmbeddingsPromise=null
+      throw error
+    })
+  }
+  return candidateEmbeddingsPromise
+}
+
+// =====================================
+// RAZAS DE PERROS
+// =====================================
+
+const DOG_BREEDS=[
+  ['a Labrador Retriever dog','Labrador Retriever'],
+  ['a Golden Retriever dog','Golden Retriever'],
+  ['a German Shepherd dog','Pastor alemán'],
+  ['a French Bulldog dog','Bulldog francés'],
+  ['an English Bulldog dog','Bulldog inglés'],
+  ['a Poodle dog','Caniche'],
+  ['a Chihuahua dog','Chihuahua'],
+  ['a Dachshund dog','Dachshund'],
+  ['a Beagle dog','Beagle'],
+  ['a Rottweiler dog','Rottweiler'],
+  ['a Siberian Husky dog','Husky siberiano'],
+  ['a Pomeranian dog','Pomerania'],
+  ['a Shih Tzu dog','Shih Tzu'],
+  ['a Yorkshire Terrier dog','Yorkshire Terrier'],
+  ['a Boxer dog','Bóxer'],
+  ['a Border Collie dog','Border Collie'],
+  ['an Australian Shepherd dog','Pastor australiano'],
+  ['a Doberman Pinscher dog','Dóberman'],
+  ['a Great Dane dog','Gran danés'],
+  ['a Cocker Spaniel dog','Cocker Spaniel'],
+  ['a Maltese dog','Bichón maltés'],
+  ['a Pug dog','Pug'],
+  ['a mixed breed dog','Perro mestizo'],
+  ['a Dalmatian dog','Dálmata'],
+  ['a Saint Bernard dog','San Bernardo'],
+  ['an Akita dog','Akita'],
+  ['a Shiba Inu dog','Shiba Inu'],
+  ['a Samoyed dog','Samoyedo'],
+  ['a Chow Chow dog','Chow Chow'],
+  ['a Cane Corso dog','Cane Corso'],
+  ['a Bull Terrier dog','Bull Terrier'],
+  ['a Staffordshire Bull Terrier dog','Staffordshire Bull Terrier'],
+  ['a Miniature Schnauzer dog','Schnauzer miniatura'],
+  ['a Bernese Mountain Dog','Boyero de Berna'],
+  ['a Basset Hound dog','Basset Hound'],
+  ['a Bloodhound dog','Bloodhound'],
+  ['a Weimaraner dog','Braco de Weimar'],
+  ['a Vizsla dog','Vizsla'],
+  ['a Belgian Malinois dog','Pastor belga malinois'],
+  ['a Collie dog','Collie'],
+  ['a Papillon dog','Papillón'],
+  ['a Boston Terrier dog','Boston Terrier'],
+  ['a Havanese dog','Bichón habanero'],
+  ['a Lhasa Apso dog','Lhasa Apso'],
+  ['a Greyhound dog','Galgo'],
+  ['a Whippet dog','Whippet'],
+  ['a Rhodesian Ridgeback dog','Ridgeback rodesiano'],
+  ['an Irish Setter dog','Setter irlandés'],
+  ['a West Highland White Terrier dog','West Highland White Terrier'],
+  ['a Jack Russell Terrier dog','Jack Russell Terrier']
+].map(([label,name])=>({label,name}))
+
+async function getDogBreedEmbeddings(models){
+  if(!dogBreedEmbeddingsPromise){
+    dogBreedEmbeddingsPromise=(async()=>{
+      const inputs=models.tokenizer(
+        DOG_BREEDS.map(item=>item.label),
+        {padding:'max_length',truncation:true}
+      )
+      const output=await models.textModel(inputs)
+      return output.text_embeds.normalize().tolist()
+    })().catch(error=>{
+      dogBreedEmbeddingsPromise=null
+      throw error
+    })
+  }
+  return dogBreedEmbeddingsPromise
+}
