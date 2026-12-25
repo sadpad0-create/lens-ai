@@ -573,7 +573,7 @@ export async function preloadAnalyzerModel(id,onProgress){
       try{
         const models=await getClassifier(report)
         await getCandidateEmbeddings(models)
-        await getDogBreedEmbeddings(models)
+
         mobileclipReady=true
         report({status:'ready',progress:100})
         return true
