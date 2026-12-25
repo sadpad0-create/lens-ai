@@ -30,12 +30,8 @@ const labels={
 
 const getFields=result=>{
   const category=(result.category||'').toLowerCase()
-  const name=(result.name||'').toLowerCase()
 
-  const common=[
-    'category',
-    'name'
-  ]
+  const common=['category','name']
 
   if(category.includes('persona')){
     return [
@@ -210,36 +206,15 @@ export default function Vision(){
     setError('')
     setResult(null)
     setProgress(t(
-      'Preparando los modelos…',
-      'Preparing models…'
+      'Comprobando modelos preparados…',
+      'Checking prepared models…'
     ))
 
     try{
       const data=await analyzeVisionImage(preview,info=>{
         if(!info)return
 
-        if(info.status==='progress'){
-          const name=info.file||'Modelo'
-          const percent=Number.isFinite(info.progress)
-            ?` ${Math.round(info.progress)}%`
-            :''
-          setProgress(`${t('Descargando','Downloading')} ${name}${percent}`)
-
-        }else if(info.status==='download'){
-          const percent=Number.isFinite(info.progress)
-            ?` ${Math.round(info.progress)}%`
-            :''
-          setProgress(
-            `${t('Descargando YOLO26n','Downloading YOLO26n')}${percent}`
-          )
-
-        }else if(info.status==='loading'){
-          setProgress(t(
-            'Cargando modelo YOLO26n…',
-            'Loading YOLO26n model…'
-          ))
-
-        }else if(info.status==='generating'){
+        if(info.status==='generating'){
           setProgress(t(
             'Analizando elementos de la fotografía…',
             'Analyzing image elements…'
@@ -279,8 +254,8 @@ export default function Vision(){
       setError(
         e?.message||
         t(
-          'No se pudo analizar la imagen.',
-          'Could not analyze image.'
+          'No se pudo analizar la imagen. Comprueba que los modelos estén preparados en AI LAB.',
+          'Could not analyze image. Check that the models are prepared in AI LAB.'
         )
       )
       setProgress('')
