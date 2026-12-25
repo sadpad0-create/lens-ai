@@ -2,7 +2,14 @@
 import {useEffect,useRef,useState,useMemo,useCallback} from 'react'
 import {createRoot} from 'react-dom/client'
 import {House,ScanEye,ScanText,Hand,Image,FlaskConical,History as Hist,Settings as Cog} from 'lucide-react'
-import {App,db} from './lib'
+import {
+  App,
+  db,
+  inventory,
+  verify,
+  ANALYZER_IDS,
+  MOBILECLIP_ID
+} from './lib'
 import Live from './camera'
 import Vision from './vision'
 import {Home,Scanner,Analyzer,Lab,History,Settings,Notice} from './pages'
@@ -10,6 +17,32 @@ import './styles.css'
 
 const DEF={theme:'dark',lang:'es',quality:'fast',anim:true,thumbs:false}
 const read=()=>{try{return {...DEF,...JSON.parse(localStorage.getItem('lens-cfg'))}}catch{return DEF}}
+
+// Evita preparar los modelos varias veces durante la misma sesión.
+let analyzerStartupPromise=null
+
+async function prepareAnalyzerModels(){
+  try{
+    const stored=await inventory()
+
+    const models=[
+      ANALYZER_IDS.detector,
+      MOBILECLIP_ID
+    ]
+
+    for(const id of models){
+      if(!stored?.disk?.[id])continue
+
+      try{
+        await verify(id)
+      }catch(error){
+        console.warn(`No se pudo preparar ${id}:`,error)
+      }
+    }
+  }catch(error){
+    console.warn('No se pudo comprobar la caché de los modelos:',error)
+  }
+}
 
 function Root(){
   const [cfg,setCfg]=useState(read)
@@ -309,6 +342,7 @@ function Root(){
     )
   }
 
+  // GUARDAR CONFIGURACIÓN
   useEffect(()=>{
     try{localStorage.setItem('lens-cfg',JSON.stringify(cfg))}catch{}
     const d=document.documentElement
@@ -316,6 +350,13 @@ function Root(){
     d.dataset.anim=cfg.anim
     d.lang=cfg.lang
   },[cfg])
+
+  // PREPARACIÓN AUTOMÁTICA DE YOLO Y MOBILECLIP
+  useEffect(()=>{
+    if(!analyzerStartupPromise){
+      analyzerStartupPromise=prepareAnalyzerModels()
+    }
+  },[])
 
   useEffect(()=>{
     if(!msg)return
