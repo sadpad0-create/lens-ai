@@ -36,7 +36,9 @@ try {
   env.backends.onnx.wasm.numThreads = 1
 } catch {}
 
+// =====================================
 // YOLO: CARGA CON CACHÉ PERSISTENTE
+// =====================================
 
 async function getYoloModel(onProgress) {
   if (yoloModel) return yoloModel
@@ -92,55 +94,114 @@ async function getYoloModel(onProgress) {
   return yoloPromise
 }
 
-// SMOLVLM: DESCRIPCIÓN DEL ENTORNO
+// =====================================
+// SMOLVLM: DETECTAR WEBGPU
+// =====================================
+
+async function supportsWebGPU() {
+  try {
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.gpu
+    ) {
+      return false
+    }
+
+    const adapter = await navigator.gpu.requestAdapter()
+
+    return Boolean(adapter)
+
+  } catch {
+    return false
+  }
+}
+
+// =====================================
+// SMOLVLM: CARGA DEL MODELO
+// =====================================
 
 async function getDescriptionModel(onProgress) {
   if (!descriptionPromise) {
     descriptionPromise = (async () => {
-      let processor
-      let model
+      onProgress?.({status:'loading'})
 
-      try {
-        processor = await AutoProcessor.from_pretrained(
-          VLM_ID,
-          {progress_callback:onProgress}
-        )
-      } catch (error) {
-        throw new Error(
-          `Error cargando el procesador SmolVLM: ${error.message}`
-        )
+      const processor = await AutoProcessor.from_pretrained(
+        VLM_ID,
+        {progress_callback:onProgress}
+      )
+
+      const dtype = {
+        embed_tokens:'q8',
+        vision_encoder:'q4',
+        decoder_model_merged:'q4'
       }
 
-      try {
+      let model = null
+
+      const webgpu = await supportsWebGPU()
+
+      // PRIMERO INTENTAR WEBGPU
+
+      if (webgpu) {
+        try {
+          onProgress?.({
+            status:'loading',
+            message:'Preparando aceleración gráfica'
+          })
+
+          model = await AutoModelForVision2Seq.from_pretrained(
+            VLM_ID,
+            {
+              device:'webgpu',
+              dtype,
+              progress_callback:onProgress
+            }
+          )
+
+        } catch (error) {
+          console.warn(
+            'SmolVLM WebGPU no disponible. Intentando WASM:',
+            error
+          )
+
+          model = null
+        }
+      }
+
+      // ALTERNATIVA WASM
+
+      if (!model) {
+        onProgress?.({
+          status:'loading',
+          message:'Preparando procesamiento alternativo'
+        })
+
         model = await AutoModelForVision2Seq.from_pretrained(
           VLM_ID,
           {
             device:'wasm',
-            dtype:{
-              embed_tokens:'q8',
-              vision_encoder:'q4',
-              decoder_model_merged:'q4'
-            },
+            dtype,
             progress_callback:onProgress
           }
-        )
-      } catch (error) {
-        throw new Error(
-          `Error cargando el modelo SmolVLM: ${error.message}`
         )
       }
 
       return {processor,model}
+
     })().catch(error => {
       descriptionPromise = null
-      throw error
+      throw new Error(
+        `Error cargando SmolVLM: ${error.message}`
+      )
     })
   }
 
   return descriptionPromise
 }
 
+// =====================================
 // MOBILECLIP: CLASIFICACIÓN
+// =====================================
 
 async function getClassifier(onProgress) {
   if (classifier) return classifier
@@ -182,6 +243,7 @@ async function getClassifier(onProgress) {
 
       classifier = models
       return models
+
     })().catch(error => {
       classifierPromise = null
       throw error
@@ -191,9 +253,11 @@ async function getClassifier(onProgress) {
   return classifierPromise
 }
 
+// =====================================
 // REDIMENSIONAR IMAGEN
+// =====================================
 
-async function resizeForVision(image,maxSide=256) {
+async function resizeForVision(image,maxSide=384) {
   let bitmap = null
 
   try {
@@ -211,10 +275,18 @@ async function resizeForVision(image,maxSide=256) {
       maxSide / Math.max(bitmap.width,bitmap.height)
     )
 
-    const width = Math.max(1,Math.round(bitmap.width*scale))
-    const height = Math.max(1,Math.round(bitmap.height*scale))
+    const width = Math.max(
+      1,
+      Math.round(bitmap.width*scale)
+    )
+
+    const height = Math.max(
+      1,
+      Math.round(bitmap.height*scale)
+    )
 
     const canvas = document.createElement('canvas')
+
     canvas.width = width
     canvas.height = height
 
@@ -227,7 +299,7 @@ async function resizeForVision(image,maxSide=256) {
     context.drawImage(bitmap,0,0,width,height)
 
     const resized = await new Promise(resolve => {
-      canvas.toBlob(resolve,'image/jpeg',0.70)
+      canvas.toBlob(resolve,'image/jpeg',0.75)
     })
 
     canvas.width = 1
@@ -244,14 +316,16 @@ async function resizeForVision(image,maxSide=256) {
   }
 }
 
+// =====================================
 // GENERACIÓN DE TEXTO
+// =====================================
 
 async function generateImageText(
   image,
   instruction,
   onProgress,
-  maxTokens=32,
-  resize=false
+  maxTokens=24,
+  resize=true
 ) {
   const {processor,model} =
     await getDescriptionModel(onProgress)
@@ -261,9 +335,11 @@ async function generateImageText(
 
   try {
     if (resize) {
-      preparedImage = await resizeForVision(image,256)
+      preparedImage = await resizeForVision(image,384)
       temporaryUrl = preparedImage !== image
     }
+
+    onProgress?.({status:'processing'})
 
     const inputImage = await load_image(preparedImage)
 
@@ -296,12 +372,41 @@ async function generateImageText(
       do_sample:false
     })
 
+    // EXTRAER SOLAMENTE LOS TOKENS NUEVOS
+
+    const outputIds = output.tolist()
+
+    const inputLength =
+      inputs.input_ids?.dims?.[1] || 0
+
+    const sequences = Array.isArray(outputIds[0])
+      ? outputIds
+      : [outputIds]
+
+    const generatedIds = sequences.map(sequence =>
+      inputLength > 0
+        ? sequence.slice(inputLength)
+        : sequence
+    )
+
     const decoded = processor.batch_decode(
-      output,
+      generatedIds,
       {skip_special_tokens:true}
     )
 
-    return (decoded?.[0] || '').trim()
+    const result = (decoded?.[0] || '')
+      .replace(/^assistant\s*:/i,'')
+      .trim()
+
+    if (!result) {
+      throw new Error(
+        'SmolVLM no generó una descripción.'
+      )
+    }
+
+    onProgress?.({status:'done'})
+
+    return result
 
   } finally {
     if (temporaryUrl) {
@@ -310,30 +415,32 @@ async function generateImageText(
   }
 }
 
-// IMAGE ANALYZER: DESCRIPCIÓN DEL ENTORNO
+// =====================================
+// IMAGE ANALYZER: DESCRIPCIÓN GENERAL
+// =====================================
 
 export async function describeImage(image,onProgress) {
-  const prompt = `
-Describe this photograph in Spanish using 10 to 15 words.
+  if (!image) {
+    throw new Error('No se recibió una fotografía.')
+  }
 
-Mention the main visible objects, animals or people,
-their quantity when clear, their activity and surroundings.
+  const prompt =
+    'Describe brevemente esta imagen en español. ' +
+    'Menciona los objetos principales, animales o personas ' +
+    'y el entorno visible. Usa una sola oración sencilla.'
 
-Use natural, simple language.
-Do not invent details or repeat information.
-Do not write a long explanation.
-`
-
-  return await generateImageText(
+  return generateImageText(
     image,
     prompt,
     onProgress,
-    32,
+    24,
     true
   )
 }
 
+// =====================================
 // OPCIONES DE IDENTIFICACIÓN
+// =====================================
 
 const CANDIDATES = [
   {label:'a potato plant',name:'Papa',category:'Planta'},
@@ -408,7 +515,9 @@ const CANDIDATE_MAP = new Map(
   CANDIDATES.map(item => [item.label,item])
 )
 
+// =====================================
 // PREPARAR LOS TEXTOS UNA SOLA VEZ
+// =====================================
 
 async function getCandidateEmbeddings(models) {
   if (!candidateEmbeddingsPromise) {
@@ -428,6 +537,7 @@ async function getCandidateEmbeddings(models) {
       return output.text_embeds
         .normalize()
         .tolist()
+
     })().catch(error => {
       candidateEmbeddingsPromise = null
       throw error
@@ -437,7 +547,9 @@ async function getCandidateEmbeddings(models) {
   return candidateEmbeddingsPromise
 }
 
+// =====================================
 // CLASIFICADOR COMPARTIDO CON VISION AI
+// =====================================
 
 export async function identifyImage(image,onProgress) {
   const models = await getClassifier(onProgress)
@@ -531,13 +643,17 @@ export async function identifyImage(image,onProgress) {
   }
 }
 
+// =====================================
 // CLASIFICADOR PARA IMAGE ANALYZER
+// =====================================
 
 export async function classifyImage(image,onProgress) {
   return identifyImage(image,onProgress)
 }
 
+// =====================================
 // YOLO: DETECCIÓN DE OBJETOS
+// =====================================
 
 export async function detectObjects(image,onProgress) {
   if (!image) {
@@ -585,7 +701,9 @@ export async function detectObjects(image,onProgress) {
   return boxes
 }
 
+// =====================================
 // PRECARGA DE MODELOS PARA AI LAB
+// =====================================
 
 export async function preloadAnalyzerModel(id,onProgress) {
   const report=info=>{
@@ -617,7 +735,9 @@ export async function preloadAnalyzerModel(id,onProgress) {
   throw new Error('Modelo de Analyzer desconocido: '+id)
 }
 
+// =====================================
 // COMPATIBILIDAD
+// =====================================
 
 export function closeAnalyzer() {
   // Conserva los modelos en memoria para reutilizarlos.
