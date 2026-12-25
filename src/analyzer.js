@@ -797,7 +797,6 @@ const INSECT_KNOWLEDGE={
     behavior:'Forma galerías o minas en el interior de las hojas.',
     lifeCycle:'Variable según la especie.',
     characteristics:'Se reconoce por las galerías que pueden aparecer en las hojas.'
-  },
     },
   'Chinche de calabaza':{
     scientificName:'Anasa tristis',
