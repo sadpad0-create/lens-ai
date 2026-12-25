@@ -12,244 +12,172 @@ import {
 
 import {YOLO} from '@ultralytics/yolo'
 
-const MOBILE_MODEL = 'Xenova/mobileclip_s0'
+const MOBILE_MODEL='Xenova/mobileclip_s0'
+const YOLO_URL='https://huggingface.co/unileon-robotics/YOLO26-ONNX/resolve/main/yolo26n.onnx'
+const YOLO_CACHE='lens-analyzer'
+const UNKNOWN='No reconocido(a)'
 
-const YOLO_URL =
-  'https://huggingface.co/unileon-robotics/YOLO26-ONNX/resolve/main/yolo26n.onnx'
+let classifier=null
+let classifierPromise=null
+let candidateEmbeddingsPromise=null
+let dogBreedEmbeddingsPromise=null
+let yoloModel=null
+let yoloPromise=null
+let analyzerQueue=Promise.resolve()
 
-const YOLO_CACHE = 'lens-analyzer'
-
-let classifier = null
-let classifierPromise = null
-let candidateEmbeddingsPromise = null
-let dogBreedEmbeddingsPromise = null
-
-let yoloModel = null
-let yoloPromise = null
-
-let analyzerQueue = Promise.resolve()
-
-const UNKNOWN = 'No reconocido(a)'
-
-// =====================================
-// CONFIGURACIÓN DE CACHÉ
-// =====================================
-
-try {
-  env.useBrowserCache = true
-  env.backends.onnx.wasm.numThreads = 1
-} catch {}
+try{
+  env.useBrowserCache=true
+  env.backends.onnx.wasm.numThreads=1
+}catch{}
 
 // =====================================
-// EVITAR EJECUCIONES SIMULTÁNEAS
+// EJECUCIONES EXCLUSIVAS
 // =====================================
 
-function runExclusive(task) {
-  const execution = analyzerQueue.then(task,task)
-  analyzerQueue = execution.catch(() => {})
+function runExclusive(task){
+  const execution=analyzerQueue.then(task,task)
+  analyzerQueue=execution.catch(()=>{})
   return execution
 }
 
-// =====================================
-// LIBERAR RECURSOS
-// =====================================
+async function disposeResource(resource){
+  if(!resource)return
 
-async function disposeResource(resource) {
-  if (!resource) return
-
-  try {
-    if (typeof resource.dispose === 'function') {
+  try{
+    if(typeof resource.dispose==='function'){
       await resource.dispose()
-    } else if (typeof resource.release === 'function') {
+    }else if(typeof resource.release==='function'){
       await resource.release()
     }
-  } catch (error) {
+  }catch(error){
     console.warn('No se pudo liberar un recurso:',error)
   }
 }
 
-async function releaseYoloModel() {
-  const model = yoloModel
-  yoloModel = null
-  yoloPromise = null
+async function releaseYoloModel(){
+  const model=yoloModel
+  yoloModel=null
+  yoloPromise=null
   await disposeResource(model)
 }
 
 // =====================================
-// DESCARGA YOLO CON PROGRESO REAL
+// DESCARGA YOLO
 // =====================================
 
-async function downloadYoloModel(onProgress) {
-  const response = await fetch(YOLO_URL)
+async function downloadYoloModel(onProgress){
+  const response=await fetch(YOLO_URL)
 
-  if (!response.ok) {
-    throw new Error(
-      `No se pudo descargar YOLO. HTTP ${response.status}`
-    )
+  if(!response.ok){
+    throw new Error(`No se pudo descargar YOLO. HTTP ${response.status}`)
   }
 
-  const total = Number(response.headers.get('content-length')) || 0
+  const total=Number(response.headers.get('content-length'))||0
 
-  if (!response.body) {
-    const blob = await response.blob()
+  if(!response.body){
+    const blob=await response.blob()
 
-    if (blob.size < 1000000) {
-      throw new Error('El archivo YOLO descargado parece incompleto.')
+    if(blob.size<1000000){
+      throw new Error('El archivo YOLO está incompleto.')
     }
 
-    onProgress?.({
-      status:'download',
-      progress:100
-    })
-
+    onProgress?.({status:'download',progress:100})
     return blob
   }
 
-  const reader = response.body.getReader()
-  const chunks = []
-  let received = 0
+  const reader=response.body.getReader()
+  const chunks=[]
+  let received=0
 
-  try {
-    while (true) {
-      const {done,value} = await reader.read()
-
-      if (done) break
+  try{
+    while(true){
+      const {done,value}=await reader.read()
+      if(done)break
 
       chunks.push(value)
-      received += value.length
+      received+=value.length
 
-      if (total > 0) {
-        onProgress?.({
-          status:'download',
-          progress:Math.min(
-            99,
-            Math.round(received/total*100)
-          )
-        })
-      } else {
-        onProgress?.({
-          status:'download'
-        })
-      }
+      onProgress?.({
+        status:'download',
+        progress:total
+          ?Math.min(99,Math.round(received/total*100))
+          :undefined
+      })
     }
-  } finally {
+  }finally{
     reader.releaseLock()
   }
 
-  const blob = new Blob(chunks,{
+  const blob=new Blob(chunks,{
     type:'application/octet-stream'
   })
 
-  if (blob.size < 1000000) {
-    throw new Error(
-      'El archivo YOLO descargado está incompleto o no es válido.'
-    )
+  if(blob.size<1000000){
+    throw new Error('El archivo YOLO descargado está incompleto.')
   }
 
-  onProgress?.({
-    status:'download',
-    progress:100
-  })
-
+  onProgress?.({status:'download',progress:100})
   return blob
 }
 
-// =====================================
-// CARGAR YOLO DESDE BLOB
-// =====================================
-
-async function loadYoloBlob(blob) {
-  if (!(blob instanceof Blob) || blob.size < 1000000) {
-    throw new Error('El archivo del modelo YOLO no es válido.')
+async function loadYoloBlob(blob){
+  if(!(blob instanceof Blob)||blob.size<1000000){
+    throw new Error('El modelo YOLO no es válido.')
   }
 
-  return YOLO.load(blob,{
-    device:'cpu'
-  })
+  return YOLO.load(blob,{device:'cpu'})
 }
 
-// =====================================
-// YOLO: CARGA CON CACHÉ PERSISTENTE
-// =====================================
+async function getYoloModel(onProgress){
+  if(yoloModel)return yoloModel
 
-async function getYoloModel(onProgress) {
-  if (yoloModel) return yoloModel
+  if(!yoloPromise){
+    yoloPromise=(async()=>{
+      const cache=await caches.open(YOLO_CACHE)
+      let cached=await cache.match(YOLO_URL)
 
-  if (!yoloPromise) {
-    yoloPromise = (async () => {
-      const cache = await caches.open(YOLO_CACHE)
-
-      let cachedResponse = await cache.match(YOLO_URL)
-      let model = null
-
-      if (cachedResponse) {
-        try {
-          const cachedBlob = await cachedResponse.blob()
-
-          model = await loadYoloBlob(cachedBlob)
-
-          yoloModel = model
-
-          onProgress?.({
-            status:'loading'
-          })
-
+      if(cached){
+        try{
+          const model=await loadYoloBlob(await cached.blob())
+          yoloModel=model
+          onProgress?.({status:'loading'})
           return model
-
-        } catch (error) {
-          console.warn(
-            'La copia guardada de YOLO no pudo cargarse. Se descargará nuevamente.',
-            error
-          )
-
+        }catch(error){
+          console.warn('Se volverá a descargar YOLO:',error)
           await cache.delete(YOLO_URL)
-          cachedResponse = null
+          cached=null
         }
       }
 
-      try {
-        onProgress?.({
-          status:'download',
-          progress:0
-        })
+      let model=null
 
-        const blob = await downloadYoloModel(onProgress)
+      try{
+        onProgress?.({status:'download',progress:0})
 
-        onProgress?.({
-          status:'loading'
-        })
+        const blob=await downloadYoloModel(onProgress)
 
-        model = await loadYoloBlob(blob)
+        onProgress?.({status:'loading'})
+        model=await loadYoloBlob(blob)
 
-        try {
+        try{
           await cache.put(
             YOLO_URL,
             new Response(blob,{
-              headers:{
-                'Content-Type':'application/octet-stream'
-              }
+              headers:{'Content-Type':'application/octet-stream'}
             })
           )
-        } catch (error) {
-          console.warn(
-            'No se pudo guardar YOLO en la caché:',
-            error
-          )
+        }catch(error){
+          console.warn('No se pudo guardar YOLO:',error)
         }
 
-        yoloModel = model
-
+        yoloModel=model
         return model
-
-      } catch (error) {
+      }catch(error){
         await disposeResource(model)
-
-        throw new Error(
-          `No se pudo cargar YOLO: ${error?.message||error}`
-        )
+        throw new Error(`No se pudo cargar YOLO: ${error?.message||error}`)
       }
-    })().catch(error => {
-      yoloPromise = null
+    })().catch(error=>{
+      yoloPromise=null
       throw error
     })
   }
@@ -258,48 +186,34 @@ async function getYoloModel(onProgress) {
 }
 
 // =====================================
-// MOBILECLIP: CLASIFICACIÓN
+// MOBILECLIP
 // =====================================
 
-async function getClassifier(onProgress) {
-  if (classifier) return classifier
+async function getClassifier(onProgress){
+  if(classifier)return classifier
 
-  if (!classifierPromise) {
-    classifierPromise = (async () => {
-      const tokenizer = await AutoTokenizer.from_pretrained(
-        MOBILE_MODEL,
-        {progress_callback:onProgress}
+  if(!classifierPromise){
+    classifierPromise=(async()=>{
+      const tokenizer=await AutoTokenizer.from_pretrained(
+        MOBILE_MODEL,{progress_callback:onProgress}
       )
 
-      const textModel =
-        await CLIPTextModelWithProjection.from_pretrained(
-          MOBILE_MODEL,
-          {progress_callback:onProgress}
-        )
-
-      const processor = await AutoProcessor.from_pretrained(
-        MOBILE_MODEL,
-        {progress_callback:onProgress}
+      const textModel=await CLIPTextModelWithProjection.from_pretrained(
+        MOBILE_MODEL,{progress_callback:onProgress}
       )
 
-      const visionModel =
-        await CLIPVisionModelWithProjection.from_pretrained(
-          MOBILE_MODEL,
-          {progress_callback:onProgress}
-        )
+      const processor=await AutoProcessor.from_pretrained(
+        MOBILE_MODEL,{progress_callback:onProgress}
+      )
 
-      const models = {
-        tokenizer,
-        textModel,
-        processor,
-        visionModel
-      }
+      const visionModel=await CLIPVisionModelWithProjection.from_pretrained(
+        MOBILE_MODEL,{progress_callback:onProgress}
+      )
 
-      classifier = models
-      return models
-
-    })().catch(error => {
-      classifierPromise = null
+      classifier={tokenizer,textModel,processor,visionModel}
+      return classifier
+    })().catch(error=>{
+      classifierPromise=null
       throw error
     })
   }
@@ -308,104 +222,246 @@ async function getClassifier(onProgress) {
 }
 
 // =====================================
-// OPCIONES DE IDENTIFICACIÓN
+// CANDIDATOS: 195 IDENTIFICACIONES
 // =====================================
 
-const CANDIDATES = [
-  {label:'a potato plant',name:'Papa',category:'Planta'},
-  {label:'a quinoa plant',name:'Quinua',category:'Planta'},
-  {label:'a corn plant',name:'Maíz',category:'Planta'},
-  {label:'a cacao tree',name:'Cacao',category:'Planta'},
-  {label:'a coffee plant',name:'Café',category:'Planta'},
-  {label:'a banana plant',name:'Plátano',category:'Planta'},
-  {label:'an avocado tree',name:'Palta',category:'Planta'},
-  {label:'a tomato plant',name:'Tomate',category:'Planta'},
-  {label:'an orchid',name:'Orquídea',category:'Planta'},
-  {label:'a cactus',name:'Cactus',category:'Planta'},
-  {label:'a fern',name:'Helecho',category:'Planta'},
-  {label:'a sunflower',name:'Girasol',category:'Planta'},
-  {label:'a rose',name:'Rosa',category:'Planta'},
-  {label:'an eucalyptus tree',name:'Eucalipto',category:'Planta'},
-  {label:'a pine tree',name:'Pino',category:'Planta'},
+function makeCandidates(category,items){
+  return items.map(([label,name])=>({
+    label,
+    name,
+    category
+  }))
+}
 
-  {label:'a domestic cat',name:'Gato',category:'Animal'},
-  {label:'a domestic dog',name:'Perro',category:'Animal'},
-  {label:'a cow',name:'Vaca',category:'Animal'},
-  {label:'a horse',name:'Caballo',category:'Animal'},
-  {label:'a sheep',name:'Oveja',category:'Animal'},
-  {label:'a goat',name:'Cabra',category:'Animal'},
-  {label:'a rabbit',name:'Conejo',category:'Animal'},
-  {label:'a chicken',name:'Gallina',category:'Animal'},
-  {label:'a fish',name:'Pez',category:'Animal'},
-  {label:'a frog',name:'Rana',category:'Animal'},
-  {label:'a snake',name:'Serpiente',category:'Animal'},
-  {label:'a turtle',name:'Tortuga',category:'Animal'},
-  {label:'a llama',name:'Llama',category:'Animal'},
-  {label:'an alpaca',name:'Alpaca',category:'Animal'},
-  {label:'a vicuna',name:'Vicuña',category:'Animal'},
-  {label:'an Andean condor',name:'Cóndor andino',category:'Animal'},
-  {label:'a spectacled bear',name:'Oso de anteojos',category:'Animal'},
-  {label:'a jaguar',name:'Jaguar',category:'Animal'},
-  {label:'a capybara',name:'Ronsoco',category:'Animal'},
-  {label:'a toucan',name:'Tucán',category:'Animal'},
-  {label:'a pink river dolphin',name:'Delfín rosado',category:'Animal'},
+const CANDIDATES=[
+  ...makeCandidates('Planta',[
+    ['a potato plant','Papa'],
+    ['a quinoa plant','Quinua'],
+    ['a corn plant','Maíz'],
+    ['a cacao tree','Cacao'],
+    ['a coffee plant','Café'],
+    ['a banana plant','Plátano'],
+    ['an avocado tree','Palta'],
+    ['a tomato plant','Tomate'],
+    ['an orchid','Orquídea'],
+    ['a cactus','Cactus'],
+    ['a fern','Helecho'],
+    ['a sunflower','Girasol'],
+    ['a rose','Rosa'],
+    ['an eucalyptus tree','Eucalipto'],
+    ['a pine tree','Pino'],
+    ['a mango tree','Mango'],
+    ['an apple tree','Manzano'],
+    ['a lemon tree','Limonero'],
+    ['an orange tree','Naranjo'],
+    ['a grape vine','Vid'],
+    ['a strawberry plant','Fresa'],
+    ['a watermelon plant','Sandía'],
+    ['a pumpkin plant','Calabaza'],
+    ['a cucumber plant','Pepino'],
+    ['a lettuce plant','Lechuga'],
+    ['a spinach plant','Espinaca'],
+    ['an onion plant','Cebolla'],
+    ['a garlic plant','Ajo'],
+    ['a carrot plant','Zanahoria'],
+    ['a broccoli plant','Brócoli'],
+    ['a cabbage plant','Col'],
+    ['a rice plant','Arroz'],
+    ['a wheat plant','Trigo'],
+    ['a barley plant','Cebada'],
+    ['a sugarcane plant','Caña de azúcar'],
+    ['a cotton plant','Algodón'],
+    ['a coconut palm','Cocotero'],
+    ['a papaya tree','Papaya'],
+    ['a pineapple plant','Piña'],
+    ['a guava tree','Guayabo'],
+    ['a passion fruit vine','Maracuyá'],
+    ['a chili pepper plant','Ají'],
+    ['a bell pepper plant','Pimiento'],
+    ['a pea plant','Arveja'],
+    ['a bean plant','Frijol'],
+    ['a lavender plant','Lavanda'],
+    ['a mint plant','Menta'],
+    ['an aloe vera plant','Sábila'],
+    ['a bamboo plant','Bambú'],
+    ['a tulip','Tulipán']
+  ]),
 
-  {label:'a butterfly',name:'Mariposa',category:'Insecto'},
-  {label:'a bee',name:'Abeja',category:'Insecto'},
-  {label:'an ant',name:'Hormiga',category:'Insecto'},
-  {label:'a dragonfly',name:'Libélula',category:'Insecto'},
-  {label:'a ladybug',name:'Mariquita',category:'Insecto'},
-  {label:'a grasshopper',name:'Saltamontes',category:'Insecto'},
-  {label:'a mosquito',name:'Mosquito',category:'Insecto'},
-  {label:'a beetle',name:'Escarabajo',category:'Insecto'},
-  {label:'a moth',name:'Polilla',category:'Insecto'},
-  {label:'a praying mantis',name:'Mantis',category:'Insecto'},
-  {label:'a wasp',name:'Avispa',category:'Insecto'},
-  {label:'a cricket',name:'Grillo',category:'Insecto'},
+  ...makeCandidates('Animal',[
+    ['a domestic cat','Gato'],
+    ['a domestic dog','Perro'],
+    ['a cow','Vaca'],
+    ['a horse','Caballo'],
+    ['a sheep','Oveja'],
+    ['a goat','Cabra'],
+    ['a rabbit','Conejo'],
+    ['a chicken','Gallina'],
+    ['a fish','Pez'],
+    ['a frog','Rana'],
+    ['a snake','Serpiente'],
+    ['a turtle','Tortuga'],
+    ['a llama','Llama'],
+    ['an alpaca','Alpaca'],
+    ['a vicuna','Vicuña'],
+    ['an Andean condor','Cóndor andino'],
+    ['a spectacled bear','Oso de anteojos'],
+    ['a jaguar','Jaguar'],
+    ['a capybara','Ronsoco'],
+    ['a toucan','Tucán'],
+    ['a pink river dolphin','Delfín rosado'],
+    ['an elephant','Elefante'],
+    ['a lion','León'],
+    ['a tiger','Tigre'],
+    ['a leopard','Leopardo'],
+    ['a cheetah','Guepardo'],
+    ['a giraffe','Jirafa'],
+    ['a zebra','Cebra'],
+    ['a hippopotamus','Hipopótamo'],
+    ['a rhinoceros','Rinoceronte'],
+    ['a monkey','Mono'],
+    ['a gorilla','Gorila'],
+    ['a chimpanzee','Chimpancé'],
+    ['a kangaroo','Canguro'],
+    ['a koala','Koala'],
+    ['a panda','Panda'],
+    ['a fox','Zorro'],
+    ['a wolf','Lobo'],
+    ['a deer','Venado'],
+    ['a wild boar','Jabalí'],
+    ['a squirrel','Ardilla'],
+    ['a hedgehog','Erizo'],
+    ['an otter','Nutria'],
+    ['a seal','Foca'],
+    ['a sea lion','Lobo marino'],
+    ['a whale','Ballena'],
+    ['a shark','Tiburón'],
+    ['an octopus','Pulpo'],
+    ['a penguin','Pingüino'],
+    ['an eagle','Águila'],
+    ['an owl','Búho'],
+    ['a parrot','Loro'],
+    ['a peacock','Pavo real'],
+    ['a crocodile','Cocodrilo'],
+    ['a donkey','Burro'],
+    ['a pig','Cerdo'],
+    ['a duck','Pato'],
+    ['a goose','Ganso'],
+    ['a hamster','Hámster'],
+    ['a mouse','Ratón']
+  ]),
 
-  {label:'a smartphone',name:'Teléfono',category:'Objeto'},
-  {label:'a computer',name:'Computadora',category:'Objeto'},
-  {label:'a book',name:'Libro',category:'Objeto'},
-  {label:'a chair',name:'Silla',category:'Objeto'},
-  {label:'a bottle',name:'Botella',category:'Objeto'},
-  {label:'a cup',name:'Taza',category:'Objeto'},
-  {label:'a car',name:'Automóvil',category:'Objeto'},
-  {label:'a bicycle',name:'Bicicleta',category:'Objeto'},
-  {label:'a backpack',name:'Mochila',category:'Objeto'},
-  {label:'a shoe',name:'Zapato',category:'Objeto'},
-  {label:'a table',name:'Mesa',category:'Objeto'},
-  {label:'a camera',name:'Cámara',category:'Objeto'},
-  {label:'a television',name:'Televisor',category:'Objeto'},
-  {label:'a clock',name:'Reloj',category:'Objeto'},
-  {label:'a key',name:'Llave',category:'Objeto'}
+  ...makeCandidates('Insecto',[
+    ['a butterfly','Mariposa'],
+    ['a bee','Abeja'],
+    ['an ant','Hormiga'],
+    ['a dragonfly','Libélula'],
+    ['a ladybug','Mariquita'],
+    ['a grasshopper','Saltamontes'],
+    ['a mosquito','Mosquito'],
+    ['a beetle','Escarabajo'],
+    ['a moth','Polilla'],
+    ['a praying mantis','Mantis'],
+    ['a wasp','Avispa'],
+    ['a cricket','Grillo'],
+    ['a firefly','Luciérnaga'],
+    ['a termite','Termita'],
+    ['a flea','Pulga'],
+    ['a louse','Piojo'],
+    ['a cockroach','Cucaracha'],
+    ['a cicada','Cigarra'],
+    ['a weevil','Gorgojo'],
+    ['a stag beetle','Ciervo volante'],
+    ['a scarab beetle','Escarabajo pelotero'],
+    ['a leaf insect','Insecto hoja'],
+    ['a stick insect','Insecto palo'],
+    ['a walking stick insect','Bicho palo'],
+    ['a housefly','Mosca doméstica'],
+    ['a fruit fly','Mosca de la fruta'],
+    ['a horsefly','Tábano'],
+    ['a leafhopper','Chicharrita'],
+    ['a planthopper','Saltahojas'],
+    ['a lacewing','Crisopa'],
+    ['a dobsonfly','Mosca dobson'],
+    ['a mayfly','Efímera'],
+    ['a stonefly','Mosca de las piedras'],
+    ['a caddisfly','Frigánea'],
+    ['a thrips','Trips']
+  ]),
+
+  ...makeCandidates('Objeto',[
+    ['a smartphone','Teléfono'],
+    ['a computer','Computadora'],
+    ['a book','Libro'],
+    ['a chair','Silla'],
+    ['a bottle','Botella'],
+    ['a cup','Taza'],
+    ['a car','Automóvil'],
+    ['a bicycle','Bicicleta'],
+    ['a backpack','Mochila'],
+    ['a shoe','Zapato'],
+    ['a table','Mesa'],
+    ['a camera','Cámara'],
+    ['a television','Televisor'],
+    ['a clock','Reloj'],
+    ['a key','Llave'],
+    ['a laptop','Laptop'],
+    ['a keyboard','Teclado'],
+    ['a computer mouse','Ratón de computadora'],
+    ['a monitor','Monitor'],
+    ['a tablet','Tableta'],
+    ['a printer','Impresora'],
+    ['a refrigerator','Refrigerador'],
+    ['a microwave','Microondas'],
+    ['an oven','Horno'],
+    ['a fan','Ventilador'],
+    ['a lamp','Lámpara'],
+    ['a bed','Cama'],
+    ['a sofa','Sofá'],
+    ['a television remote','Control remoto'],
+    ['a pair of scissors','Tijeras'],
+    ['a pencil','Lápiz'],
+    ['a pen','Lapicero'],
+    ['a notebook','Cuaderno'],
+    ['a ruler','Regla'],
+    ['an eraser','Borrador'],
+    ['a spoon','Cuchara'],
+    ['a fork','Tenedor'],
+    ['a knife','Cuchillo'],
+    ['a plate','Plato'],
+    ['a bowl','Tazón'],
+    ['a pan','Sartén'],
+    ['a pot','Olla'],
+    ['an umbrella','Paraguas'],
+    ['a wallet','Billetera'],
+    ['a suitcase','Maleta'],
+    ['a helmet','Casco'],
+    ['a watch','Reloj de pulsera'],
+    ['a television speaker','Parlante'],
+    ['a flashlight','Linterna'],
+    ['a musical guitar','Guitarra']
+  ])
 ]
 
-const CANDIDATE_MAP = new Map(
-  CANDIDATES.map(item => [item.label,item])
+const CANDIDATE_MAP=new Map(
+  CANDIDATES.map(item=>[item.label,item])
 )
 
 // =====================================
-// PREPARAR LOS TEXTOS UNA SOLA VEZ
+// EMBEDDINGS GENERALES
 // =====================================
 
-async function getCandidateEmbeddings(models) {
-  if (!candidateEmbeddingsPromise) {
-    candidateEmbeddingsPromise = (async () => {
-      const texts = CANDIDATES.map(item => item.label)
+async function getCandidateEmbeddings(models){
+  if(!candidateEmbeddingsPromise){
+    candidateEmbeddingsPromise=(async()=>{
+      const inputs=models.tokenizer(
+        CANDIDATES.map(item=>item.label),
+        {padding:'max_length',truncation:true}
+      )
 
-      const inputs = models.tokenizer(texts,{
-        padding:'max_length',
-        truncation:true
-      })
-
-      const output = await models.textModel(inputs)
-
-      return output.text_embeds
-        .normalize()
-        .tolist()
-
-    })().catch(error => {
-      candidateEmbeddingsPromise = null
+      const output=await models.textModel(inputs)
+      return output.text_embeds.normalize().tolist()
+    })().catch(error=>{
+      candidateEmbeddingsPromise=null
       throw error
     })
   }
@@ -414,53 +470,74 @@ async function getCandidateEmbeddings(models) {
 }
 
 // =====================================
-// MOBILECLIP: IDENTIFICACIÓN DE RAZAS
+// 50 POSIBLES RAZAS DE PERROS
 // =====================================
 
-const DOG_BREEDS = [
-  {label:'a Labrador Retriever dog',name:'Labrador Retriever'},
-  {label:'a Golden Retriever dog',name:'Golden Retriever'},
-  {label:'a German Shepherd dog',name:'Pastor alemán'},
-  {label:'a French Bulldog dog',name:'Bulldog francés'},
-  {label:'an English Bulldog dog',name:'Bulldog inglés'},
-  {label:'a Poodle dog',name:'Caniche (Poodle)'},
-  {label:'a Chihuahua dog',name:'Chihuahua'},
-  {label:'a Dachshund dog',name:'Perro salchicha (Dachshund)'},
-  {label:'a Beagle dog',name:'Beagle'},
-  {label:'a Rottweiler dog',name:'Rottweiler'},
-  {label:'a Siberian Husky dog',name:'Husky siberiano'},
-  {label:'a Pomeranian dog',name:'Pomerania'},
-  {label:'a Shih Tzu dog',name:'Shih Tzu'},
-  {label:'a Yorkshire Terrier dog',name:'Yorkshire Terrier'},
-  {label:'a Boxer dog',name:'Bóxer'},
-  {label:'a Border Collie dog',name:'Border Collie'},
-  {label:'an Australian Shepherd dog',name:'Pastor australiano'},
-  {label:'a Doberman Pinscher dog',name:'Dóberman'},
-  {label:'a Great Dane dog',name:'Gran danés'},
-  {label:'a Cocker Spaniel dog',name:'Cocker Spaniel'},
-  {label:'a Maltese dog',name:'Bichón maltés'},
-  {label:'a Pug dog',name:'Pug (Carlino)'},
-  {label:'a mixed breed dog',name:'Perro mestizo'}
-]
+const DOG_BREEDS=[
+  ['a Labrador Retriever dog','Labrador Retriever'],
+  ['a Golden Retriever dog','Golden Retriever'],
+  ['a German Shepherd dog','Pastor alemán'],
+  ['a French Bulldog dog','Bulldog francés'],
+  ['an English Bulldog dog','Bulldog inglés'],
+  ['a Poodle dog','Caniche'],
+  ['a Chihuahua dog','Chihuahua'],
+  ['a Dachshund dog','Dachshund'],
+  ['a Beagle dog','Beagle'],
+  ['a Rottweiler dog','Rottweiler'],
+  ['a Siberian Husky dog','Husky siberiano'],
+  ['a Pomeranian dog','Pomerania'],
+  ['a Shih Tzu dog','Shih Tzu'],
+  ['a Yorkshire Terrier dog','Yorkshire Terrier'],
+  ['a Boxer dog','Bóxer'],
+  ['a Border Collie dog','Border Collie'],
+  ['an Australian Shepherd dog','Pastor australiano'],
+  ['a Doberman Pinscher dog','Dóberman'],
+  ['a Great Dane dog','Gran danés'],
+  ['a Cocker Spaniel dog','Cocker Spaniel'],
+  ['a Maltese dog','Bichón maltés'],
+  ['a Pug dog','Pug'],
+  ['a mixed breed dog','Perro mestizo'],
+  ['a Dalmatian dog','Dálmata'],
+  ['a Saint Bernard dog','San Bernardo'],
+  ['an Akita dog','Akita'],
+  ['a Shiba Inu dog','Shiba Inu'],
+  ['a Samoyed dog','Samoyedo'],
+  ['a Chow Chow dog','Chow Chow'],
+  ['a Cane Corso dog','Cane Corso'],
+  ['a Bull Terrier dog','Bull Terrier'],
+  ['a Staffordshire Bull Terrier dog','Staffordshire Bull Terrier'],
+  ['a Miniature Schnauzer dog','Schnauzer miniatura'],
+  ['a Bernese Mountain Dog','Boyero de Berna'],
+  ['a Basset Hound dog','Basset Hound'],
+  ['a Bloodhound dog','Bloodhound'],
+  ['a Weimaraner dog','Braco de Weimar'],
+  ['a Vizsla dog','Vizsla'],
+  ['a Belgian Malinois dog','Pastor belga malinois'],
+  ['a Collie dog','Collie'],
+  ['a Papillon dog','Papillón'],
+  ['a Boston Terrier dog','Boston Terrier'],
+  ['a Havanese dog','Bichón habanero'],
+  ['a Lhasa Apso dog','Lhasa Apso'],
+  ['a Greyhound dog','Galgo'],
+  ['a Whippet dog','Whippet'],
+  ['a Rhodesian Ridgeback dog','Ridgeback rodesiano'],
+  ['an Irish Setter dog','Setter irlandés'],
+  ['a West Highland White Terrier dog','West Highland White Terrier'],
+  ['a Jack Russell Terrier dog','Jack Russell Terrier']
+].map(([label,name])=>({label,name}))
 
-async function getDogBreedEmbeddings(models) {
-  if (!dogBreedEmbeddingsPromise) {
-    dogBreedEmbeddingsPromise = (async () => {
-      const inputs = models.tokenizer(
-        DOG_BREEDS.map(item => item.label),
-        {
-          padding:'max_length',
-          truncation:true
-        }
+async function getDogBreedEmbeddings(models){
+  if(!dogBreedEmbeddingsPromise){
+    dogBreedEmbeddingsPromise=(async()=>{
+      const inputs=models.tokenizer(
+        DOG_BREEDS.map(item=>item.label),
+        {padding:'max_length',truncation:true}
       )
 
-      const output = await models.textModel(inputs)
-
-      return output.text_embeds
-        .normalize()
-        .tolist()
-    })().catch(error => {
-      dogBreedEmbeddingsPromise = null
+      const output=await models.textModel(inputs)
+      return output.text_embeds.normalize().tolist()
+    })().catch(error=>{
+      dogBreedEmbeddingsPromise=null
       throw error
     })
   }
@@ -468,36 +545,27 @@ async function getDogBreedEmbeddings(models) {
   return dogBreedEmbeddingsPromise
 }
 
-async function identifyDogBreed(image,onProgress) {
-  const models = await getClassifier(onProgress)
-  const embeddings = await getDogBreedEmbeddings(models)
+async function identifyDogBreed(image,onProgress){
+  const models=await getClassifier(onProgress)
+  const embeddings=await getDogBreedEmbeddings(models)
 
-  const inputImage = await RawImage.read(image)
-  const imageInputs = await models.processor(inputImage)
-  const output = await models.visionModel(imageInputs)
+  const input=await RawImage.read(image)
+  const processed=await models.processor(input)
+  const output=await models.visionModel(processed)
+  const vectors=output.image_embeds.normalize().tolist()
 
-  const vectors = output.image_embeds.normalize().tolist()
+  if(!vectors?.length)return null
 
-  if (!vectors?.length) {
-    return null
-  }
-
-  const scores = softmax(
-    embeddings.map(vector =>
-      100 * dot(vectors[0],vector)
-    )
+  const scores=softmax(
+    embeddings.map(vector=>100*dot(vectors[0],vector))
   )
 
-  const predictions = scores
-    .map((score,index) => ({
-      name:DOG_BREEDS[index].name,
-      score
-    }))
-    .sort((a,b) => b.score-a.score)
+  const predictions=scores.map((score,index)=>({
+    name:DOG_BREEDS[index].name,
+    score
+  })).sort((a,b)=>b.score-a.score)
 
-  if (!predictions.length) {
-    return null
-  }
+  if(!predictions.length)return null
 
   return {
     name:predictions[0].name,
@@ -506,72 +574,47 @@ async function identifyDogBreed(image,onProgress) {
 }
 
 // =====================================
-// CLASIFICADOR COMPARTIDO
+// IDENTIFICACIÓN GENERAL
 // =====================================
 
-export async function identifyImage(image,onProgress) {
-  const models = await getClassifier(onProgress)
+export async function identifyImage(image,onProgress){
+  const models=await getClassifier(onProgress)
 
   onProgress?.({status:'generating'})
 
-  const candidateEmbeddings =
-    await getCandidateEmbeddings(models)
+  const embeddings=await getCandidateEmbeddings(models)
+  const input=await RawImage.read(image)
+  const processed=await models.processor(input)
+  const output=await models.visionModel(processed)
 
-  const inputImage = await RawImage.read(image)
-  const imageInputs = await models.processor(inputImage)
-  const output = await models.visionModel(imageInputs)
+  const vectors=output.image_embeds.normalize().tolist()
 
-  const imageEmbeddings = output.image_embeds
-    .normalize()
-    .tolist()
-
-  if (!imageEmbeddings?.length) {
+  if(!vectors?.length){
     throw new Error('No se pudo procesar la fotografía.')
   }
 
-  const imageVector = imageEmbeddings[0]
-
-  const probabilities = softmax(
-    candidateEmbeddings.map(vector =>
-      100 * dot(imageVector,vector)
-    )
+  const probabilities=softmax(
+    embeddings.map(vector=>100*dot(vectors[0],vector))
   )
 
-  const predictions = probabilities
-    .map((score,index)=>({
-      label:CANDIDATES[index].label,
-      score
-    }))
-    .sort((a,b)=>b.score-a.score)
+  const predictions=probabilities.map((score,index)=>({
+    label:CANDIDATES[index].label,
+    score
+  })).sort((a,b)=>b.score-a.score)
 
-  if (!predictions.length) {
-    throw new Error(
-      'No se pudo reconocer la imagen. Prueba con otra fotografía.'
-    )
+  const best=predictions[0]
+
+  if(!best||!Number.isFinite(best.score)){
+    throw new Error('No se pudo reconocer la imagen.')
   }
 
-  const best = predictions[0]
+  const identified=CANDIDATE_MAP.get(best.label)
 
-  if (
-    !best ||
-    typeof best.label !== 'string' ||
-    !Number.isFinite(best.score)
-  ) {
-    throw new Error(
-      'El modelo no devolvió una identificación válida.'
-    )
+  if(!identified){
+    throw new Error('No se pudo interpretar la identificación.')
   }
 
-  const identified = CANDIDATE_MAP.get(best.label)
-
-  if (!identified) {
-    throw new Error(
-      'No se pudo interpretar la identificación.'
-    )
-  }
-
-  const alternatives = predictions
-    .slice(1,4)
+  const alternatives=predictions.slice(1,4)
     .map(item=>CANDIDATE_MAP.get(item.label)?.name)
     .filter(Boolean)
     .join(', ')
@@ -586,13 +629,13 @@ export async function identifyImage(image,onProgress) {
     type:UNKNOWN,
     brand:UNKNOWN,
     model:UNKNOWN,
+    breed:UNKNOWN,
     originHabitat:UNKNOWN,
     material:UNKNOWN,
     function:UNKNOWN,
     diet:UNKNOWN,
     behavior:UNKNOWN,
-    characteristics:
-      `Puntuación relativa: ${Math.round(best.score*100)}%.`,
+    characteristics:`Puntuación relativa: ${Math.round(best.score*100)}%.`,
     care:UNKNOWN,
     description:alternatives
       ?`Otras posibilidades: ${alternatives}.`
@@ -600,73 +643,65 @@ export async function identifyImage(image,onProgress) {
   }
 }
 
-export async function classifyImage(image,onProgress) {
+export async function classifyImage(image,onProgress){
   return identifyImage(image,onProgress)
 }
 
 // =====================================
-// YOLO: DETECCIÓN DE OBJETOS
+// YOLO: DETECCIÓN
 // =====================================
 
-async function detectObjectsInternal(image,onProgress) {
-  const model = await getYoloModel(onProgress)
+async function detectObjectsInternal(image,onProgress){
+  const model=await getYoloModel(onProgress)
 
   onProgress?.({status:'generating'})
 
-  const results = await model.predict(image,{
+  const results=await model.predict(image,{
     conf:0.10,
     iou:0.50
   })
 
-  const result = Array.isArray(results)
-    ? results[0]
-    : results
+  const result=Array.isArray(results)?results[0]:results
+  const rawBoxes=result?.boxes||[]
 
-  const rawBoxes = result?.boxes || []
-
-  return Array.from(rawBoxes)
-    .map(box => ({
-      x1:Number(box.x1),
-      y1:Number(box.y1),
-      x2:Number(box.x2),
-      y2:Number(box.y2),
-      name:box.name || 'Objeto',
-      score:Number(box.conf ?? box.score ?? 0)
-    }))
-    .filter(box =>
-      Number.isFinite(box.x1) &&
-      Number.isFinite(box.y1) &&
-      Number.isFinite(box.x2) &&
-      Number.isFinite(box.y2) &&
-      Number.isFinite(box.score) &&
-      box.x2 > box.x1 &&
-      box.y2 > box.y1 &&
-      box.score >= 0.10
-    )
-    .sort((a,b)=>b.score-a.score)
+  return Array.from(rawBoxes).map(box=>({
+    x1:Number(box.x1),
+    y1:Number(box.y1),
+    x2:Number(box.x2),
+    y2:Number(box.y2),
+    name:box.name||'Objeto',
+    score:Number(box.conf??box.score??0)
+  })).filter(box=>
+    Number.isFinite(box.x1)&&
+    Number.isFinite(box.y1)&&
+    Number.isFinite(box.x2)&&
+    Number.isFinite(box.y2)&&
+    Number.isFinite(box.score)&&
+    box.x2>box.x1&&
+    box.y2>box.y1&&
+    box.score>=0.10
+  ).sort((a,b)=>b.score-a.score)
 }
 
-export async function detectObjects(image,onProgress) {
-  return runExclusive(async () => {
-    if (!image) {
-      throw new Error('No se recibió una imagen.')
-    }
+export async function detectObjects(image,onProgress){
+  return runExclusive(async()=>{
+    if(!image)throw new Error('No se recibió una imagen.')
 
-    try {
-      const boxes = await detectObjectsInternal(image,onProgress)
+    try{
+      const boxes=await detectObjectsInternal(image,onProgress)
       onProgress?.({status:'done'})
       return boxes
-    } finally {
+    }finally{
       await releaseYoloModel()
     }
   })
 }
 
 // =====================================
-// DESCRIPCIÓN GENERAL PARA IMAGE ANALYZER
+// TRADUCCIÓN DE CLASES YOLO
 // =====================================
 
-const SPANISH_LABELS = {
+const SPANISH_LABELS={
   person:'persona',
   bicycle:'bicicleta',
   car:'automóvil',
@@ -749,178 +784,93 @@ const SPANISH_LABELS = {
   toothbrush:'cepillo de dientes'
 }
 
-function translateDetectedName(name) {
-  const key = String(name || 'Objeto')
+function translateDetectedName(name){
+  const key=String(name||'Objeto')
     .toLowerCase()
     .trim()
     .replaceAll(' ','_')
 
-  return SPANISH_LABELS[key] || String(name || 'objeto')
+  return SPANISH_LABELS[key]||String(name||'objeto')
 }
 
-function buildGeneralDescription(detections = []) {
-  if (!detections.length) {
+function buildGeneralDescription(detections=[]){
+  if(!detections.length){
     return 'No se detectaron objetos reconocibles; intenta una fotografía más clara y cercana.'
   }
 
-  const counts = new Map()
+  const counts=new Map()
 
-  for (const detection of detections) {
-    const name = translateDetectedName(detection.name)
-    counts.set(name,(counts.get(name) || 0) + 1)
+  for(const detection of detections){
+    const name=translateDetectedName(detection.name)
+    counts.set(name,(counts.get(name)||0)+1)
   }
 
-  const items = Array.from(counts.entries())
+  const items=Array.from(counts.entries())
     .slice(0,4)
-    .map(([name,count]) =>
-      count > 1 ? `${count} ${name}s` : name
-    )
+    .map(([name,count])=>count>1?`${count} ${name}s`:name)
 
-  let objectsText = ''
+  const text=items.length===1
+    ?items[0]
+    :items.length===2
+      ?`${items[0]} y ${items[1]}`
+      :`${items.slice(0,-1).join(', ')} y ${items.at(-1)}`
 
-  if (items.length === 1) {
-    objectsText = items[0]
-  } else if (items.length === 2) {
-    objectsText = `${items[0]} y ${items[1]}`
-  } else {
-    objectsText =
-      `${items.slice(0,-1).join(', ')} y ${items.at(-1)}`
-  }
-
-  return `En la imagen se observan ${objectsText}, formando parte de la escena capturada.`
+  return `En la imagen se observan ${text}, formando parte de la escena capturada.`
 }
 
-export async function describeImage(
-  image,
-  onProgress,
-  previousDetections = null
-) {
-  return runExclusive(async () => {
-    if (!image && !previousDetections) {
+export async function describeImage(image,onProgress,previousDetections=null){
+  return runExclusive(async()=>{
+    if(!image&&!previousDetections){
       throw new Error('No se recibió una fotografía.')
     }
 
-    let detections = previousDetections
+    try{
+      const detections=Array.isArray(previousDetections)
+        ?previousDetections
+        :await detectObjectsInternal(image,onProgress)
 
-    try {
-      if (!Array.isArray(detections)) {
-        detections = await detectObjectsInternal(image,onProgress)
-      }
-
-      const description = buildGeneralDescription(detections)
-
+      const description=buildGeneralDescription(detections)
       onProgress?.({status:'done'})
-
       return description
-
-    } finally {
-      if (!previousDetections) {
-        await releaseYoloModel()
-      }
+    }finally{
+      if(!previousDetections)await releaseYoloModel()
     }
   })
 }
 
 // =====================================
-// VISION AI: PREPARAR IMAGEN
+// VISION AI
 // =====================================
 
-function loadVisionImage(src) {
+function loadVisionImage(src){
   return new Promise((resolve,reject)=>{
-    const image = new Image()
-
-    image.onload = ()=>resolve(image)
-
-    image.onerror = ()=>reject(
+    const image=new Image()
+    image.onload=()=>resolve(image)
+    image.onerror=()=>reject(
       new Error('No se pudo preparar la imagen para YOLO.')
     )
-
-    image.src = src
+    image.src=src
   })
 }
 
-// =====================================
-// VISION AI: DESCRIPCIÓN
-// =====================================
-
-function visionDescription(detections,result) {
-  const name = result?.name || 'elemento'
-  const category = result?.category
-
-  if (category === 'Animal') {
-    const knowledge = getAnimalKnowledge(name)
-
-    if (knowledge) {
-      const diet = knowledge.diet.split('.')[0]
-
-      return `En la fotografía se observa ${getSpanishArticle(name)} ${name.toLowerCase()}. Es ${knowledge.type.toLowerCase()}. Su alimentación es ${diet.toLowerCase()}. ${knowledge.behavior}`
-    }
-
-    return `En la fotografía se observa un animal identificado como ${name.toLowerCase()}. La identificación se basa en el análisis visual y puede requerir confirmación.`
-  }
-
-  if (category === 'Planta') {
-    return `En la fotografía se observa una planta identificada como ${name.toLowerCase()}. La identificación se basa en sus características visuales y puede requerir confirmación.`
-  }
-
-  if (category === 'Insecto') {
-    return `En la fotografía se observa ${getSpanishArticle(name)} ${name.toLowerCase()}. La identificación se basa en el análisis visual y puede requerir confirmación.`
-  }
-
-  if (category === 'Objeto') {
-    const description = OBJECT_DESCRIPTIONS[name]
-
-    if (description) {
-      return `En la fotografía se observa ${getSpanishArticle(name)} ${name.toLowerCase()}. ${description}`
-    }
-
-    return `En la fotografía se observa ${getSpanishArticle(name)} ${name.toLowerCase()}. El sistema reconoce el objeto mediante el análisis visual, pero no confirma su marca, modelo ni material.`
-  }
-
-  if (!detections.length) {
-    return `En la fotografía se identifica posiblemente ${name.toLowerCase()}. No se detectaron suficientes elementos adicionales para describir la escena.`
-  }
-
-  const names = [...new Set(
-    detections
-      .slice(0,3)
-      .map(item=>translateDetectedName(item.name))
-  )]
-
-  const elements = names.length === 1
-    ? names[0]
-    : names.length === 2
-      ? `${names[0]} y ${names[1]}`
-      : `${names.slice(0,-1).join(', ')} y ${names.at(-1)}`
-
-  return `En la fotografía se observan ${elements}. El análisis reconoce estos elementos visuales, aunque algunos detalles pueden requerir una revisión adicional.`
-}
-
-// =====================================
-// ARTÍCULOS EN ESPAÑOL
-// =====================================
-
-const FEMININE_NAMES = new Set([
+const FEMININE_NAMES=new Set([
   'Vaca','Oveja','Cabra','Gallina','Rana','Serpiente',
   'Tortuga','Llama','Alpaca','Vicuña','Mariposa',
   'Abeja','Hormiga','Libélula','Mariquita','Polilla',
   'Mantis','Avispa','Cámara','Bicicleta','Mochila',
   'Botella','Taza','Silla','Mesa','Llave','Papa',
-  'Quinua','Palta','Orquídea','Planta','Rosa'
+  'Quinua','Palta','Orquídea','Rosa','Fresa','Sandía',
+  'Calabaza','Lechuga','Espinaca','Cebolla','Zanahoria'
 ])
 
-function getSpanishArticle(name) {
-  return FEMININE_NAMES.has(name) ? 'una' : 'un'
+function getSpanishArticle(name){
+  return FEMININE_NAMES.has(name)?'una':'un'
 }
 
-// =====================================
-// DESCRIPCIONES DE OBJETOS
-// =====================================
-
-const OBJECT_DESCRIPTIONS = {
+const OBJECT_DESCRIPTIONS={
   'Cámara':'Es un dispositivo utilizado para capturar fotografías y grabar vídeos.',
   'Automóvil':'Es un vehículo diseñado para transportar personas o carga.',
-  'Teléfono':'Es un dispositivo electrónico utilizado para comunicarse y ejecutar aplicaciones.',
+  'Teléfono':'Es un dispositivo electrónico utilizado para comunicarse.',
   'Computadora':'Es un equipo electrónico utilizado para procesar información.',
   'Libro':'Es un objeto que contiene textos, imágenes o información.',
   'Silla':'Es un mueble diseñado para permitir que una persona se siente.',
@@ -935,53 +885,7 @@ const OBJECT_DESCRIPTIONS = {
   'Llave':'Es un objeto que puede utilizarse para abrir o cerrar una cerradura.'
 }
 
-// =====================================
-// FUNCIONES Y TIPOS DE OBJETOS
-// =====================================
-
-function visionFunction(name) {
-  const functions = {
-    smartphone:'Comunicación y uso de aplicaciones.',
-    cell_phone:'Comunicación y uso de aplicaciones.',
-    laptop:'Procesamiento de información y trabajo digital.',
-    computer:'Procesamiento de información y trabajo digital.',
-    backpack:'Transportar objetos personales.',
-    bottle:'Contener líquidos.',
-    cup:'Contener bebidas.',
-    chair:'Permitir sentarse.',
-    car:'Transporte de personas o carga.',
-    bicycle:'Transporte mediante pedales.',
-    potted_plant:'Uso ornamental o decorativo.',
-    dog:'Animal doméstico de compañía.',
-    cat:'Animal doméstico de compañía.',
-    person:'No aplica.'
-  }
-
-  return functions[name]||UNKNOWN
-}
-
-function visionType(name) {
-  const types = {
-    smartphone:'Teléfono inteligente',
-    cell_phone:'Teléfono móvil',
-    laptop:'Computadora portátil',
-    backpack:'Mochila',
-    car:'Automóvil',
-    bicycle:'Bicicleta',
-    potted_plant:'Planta ornamental en maceta',
-    dog:'Perro doméstico',
-    cat:'Gato doméstico',
-    person:'Ser humano'
-  }
-
-  return types[name]||UNKNOWN
-}
-
-// =====================================
-// TIPOS Y FUNCIONES DE CANDIDATOS
-// =====================================
-
-const CANDIDATE_TYPES = {
+const CANDIDATE_TYPES={
   'Cámara':'Cámara fotográfica',
   'Automóvil':'Vehículo terrestre',
   'Teléfono':'Dispositivo electrónico',
@@ -999,7 +903,7 @@ const CANDIDATE_TYPES = {
   'Llave':'Herramienta'
 }
 
-const CANDIDATE_FUNCTIONS = {
+const CANDIDATE_FUNCTIONS={
   'Cámara':'Capturar fotografías y grabar vídeos.',
   'Automóvil':'Transportar personas o carga.',
   'Teléfono':'Comunicación y uso de aplicaciones.',
@@ -1017,248 +921,304 @@ const CANDIDATE_FUNCTIONS = {
   'Llave':'Abrir o cerrar cerraduras.'
 }
 
-// =====================================
-// BASE DE CONOCIMIENTOS DE ANIMALES
-// =====================================
-
-const ANIMAL_KNOWLEDGE = {
-  'Vaca': {
+const ANIMAL_KNOWLEDGE={
+  'Vaca':{
     type:'Mamífero doméstico',
     scientificName:'Bos taurus',
     family:'Bovidae',
-    originHabitat:'Origen: desciende del uro, actualmente extinto. Hábitat habitual: granjas, pastizales y praderas.',
-    diet:'Herbívora. Se alimenta principalmente de pasto, hierbas y forraje.',
-    behavior:'Social y generalmente tranquila. Vive en grupos, pasta durante varias horas y establece vínculos con otros miembros del rebaño.'
+    originHabitat:'Granjas, pastizales y praderas.',
+    diet:'Herbívora. Consume pasto, hierbas y forraje.',
+    behavior:'Es social y suele vivir en grupos.'
   },
-
-  'Caballo': {
+  'Caballo':{
     type:'Mamífero',
     scientificName:'Equus ferus caballus',
     family:'Equidae',
-    originHabitat:'Praderas, pastizales y campos abiertos. Actualmente también vive en entornos domésticos.',
-    diet:'Herbívoro. Consume pasto, hierbas y forraje.',
-    behavior:'Social, activo y alerta. Suele vivir en grupos y mantiene fuertes vínculos sociales.'
+    originHabitat:'Praderas, pastizales y campos abiertos.',
+    diet:'Herbívoro. Consume pasto y forraje.',
+    behavior:'Es social, activo y alerta.'
   },
-
-  'Perro': {
+  'Perro':{
     type:'Mamífero doméstico',
     scientificName:'Canis lupus familiaris',
     family:'Canidae',
-    originHabitat:'Convive con los seres humanos en hogares, granjas y otros entornos domésticos.',
-    diet:'Omnívoro. Su alimentación doméstica suele incluir alimentos de origen animal y vegetal.',
-    behavior:'Social, comunicativo y generalmente territorial. Puede formar vínculos estrechos con personas y otros animales.'
+    originHabitat:'Convive con los seres humanos en hogares y otros entornos.',
+    diet:'Omnívoro. Su alimentación doméstica puede incluir alimentos animales y vegetales.',
+    behavior:'Es social y puede formar vínculos con personas y otros animales.'
   },
-
-  'Gato': {
+  'Gato':{
     type:'Mamífero doméstico',
     scientificName:'Felis catus',
     family:'Felidae',
-    originHabitat:'Convive con los seres humanos en hogares y también puede vivir en entornos rurales y urbanos.',
-    diet:'Carnívoro. Se alimenta principalmente de pequeños animales y alimentos de origen animal.',
-    behavior:'Territorial, curioso e independiente. Alterna periodos de actividad con largos descansos.'
+    originHabitat:'Hogares y entornos rurales o urbanos.',
+    diet:'Carnívoro. Consume principalmente alimentos de origen animal.',
+    behavior:'Es curioso, territorial e independiente.'
   },
-
-  'Oveja': {
+  'Oveja':{
     type:'Mamífero doméstico',
     scientificName:'Ovis aries',
     family:'Bovidae',
-    originHabitat:'Pastizales, praderas y zonas rurales. Se cría habitualmente en rebaños.',
-    diet:'Herbívora. Consume pasto, hierbas y otras plantas.',
-    behavior:'Social y gregaria. Se desplaza y descansa en grupos.'
+    originHabitat:'Pastizales, praderas y zonas rurales.',
+    diet:'Herbívora. Consume pasto y hierbas.',
+    behavior:'Es social y vive en rebaños.'
   },
-
-  'Cabra': {
+  'Cabra':{
     type:'Mamífero',
     scientificName:'Capra hircus',
     family:'Bovidae',
-    originHabitat:'Zonas montañosas, rocosas, pastizales y granjas.',
-    diet:'Herbívora. Consume hierbas, hojas, arbustos y brotes.',
-    behavior:'Curiosa, ágil y sociable. Puede trepar por terrenos rocosos y desplazarse en grupos.'
+    originHabitat:'Zonas montañosas, rocosas y granjas.',
+    diet:'Herbívora. Consume hierbas, hojas y arbustos.',
+    behavior:'Es curiosa, ágil y sociable.'
   },
-
-  'Conejo': {
+  'Conejo':{
     type:'Mamífero',
     scientificName:'Oryctolagus cuniculus',
     family:'Leporidae',
-    originHabitat:'Praderas, matorrales y zonas con vegetación donde puede refugiarse en madrigueras.',
-    diet:'Herbívoro. Consume hierbas, hojas y vegetación.',
-    behavior:'Generalmente cauteloso y social. Busca refugio y suele estar más activo durante el amanecer y el atardecer.'
+    originHabitat:'Praderas y matorrales.',
+    diet:'Herbívoro. Consume hierbas y hojas.',
+    behavior:'Es cauteloso y suele buscar refugio.'
   },
-
-  'Gallina': {
+  'Gallina':{
     type:'Ave doméstica',
     scientificName:'Gallus gallus domesticus',
     family:'Phasianidae',
-    originHabitat:'Granjas, corrales y espacios rurales. Su antepasado silvestre procede del sudeste asiático.',
-    diet:'Omnívora. Consume semillas, granos, insectos y vegetación.',
-    behavior:'Social. Vive en grupos, busca alimento en el suelo y establece jerarquías.'
+    originHabitat:'Granjas y corrales.',
+    diet:'Omnívora. Consume semillas, granos e insectos.',
+    behavior:'Es social y busca alimento en el suelo.'
   },
-
-  'Pez': {
-    type:'Animal vertebrado acuático',
-    scientificName:UNKNOWN,
-    family:UNKNOWN,
-    originHabitat:'Ambientes acuáticos como ríos, lagos, mares y océanos, según la especie.',
-    diet:'Variable según la especie. Puede alimentarse de algas, plantas, plancton u otros animales.',
-    behavior:'Variable según la especie. Puede vivir en grupos o de forma solitaria.'
-  },
-
-  'Rana': {
-    type:'Anfibio',
-    scientificName:UNKNOWN,
-    family:UNKNOWN,
-    originHabitat:'Humedales, charcas, lagunas, ríos y lugares húmedos con vegetación.',
-    diet:'Principalmente insectívora. Consume insectos y pequeños invertebrados.',
-    behavior:'Suele permanecer cerca del agua o en lugares húmedos. Muchas especies son más activas durante la noche.'
-  },
-
-  'Serpiente': {
-    type:'Reptil',
-    scientificName:UNKNOWN,
-    family:UNKNOWN,
-    originHabitat:'Bosques, selvas, desiertos, pastizales y humedales, dependiendo de la especie.',
-    diet:'Carnívora. Puede alimentarse de roedores, aves, anfibios u otros animales.',
-    behavior:'Generalmente solitaria. Su actividad y comportamiento dependen de la especie y del ambiente.'
-  },
-
-  'Tortuga': {
-    type:'Reptil',
-    scientificName:UNKNOWN,
-    family:UNKNOWN,
-    originHabitat:'Puede habitar océanos, ríos, lagos, humedales o ambientes terrestres, según la especie.',
-    diet:'Variable según la especie. Puede ser herbívora, omnívora o carnívora.',
-    behavior:'Generalmente tranquila. Sus hábitos y actividad varían según la especie y el ambiente.'
-  },
-
-  'Llama': {
+  'Llama':{
     type:'Mamífero',
     scientificName:'Lama glama',
     family:'Camelidae',
-    originHabitat:'Originaria de los Andes sudamericanos. Habita zonas montañosas y pastizales de altura.',
-    diet:'Herbívora. Consume pastos, hierbas y otras plantas.',
-    behavior:'Social y gregaria. Vive en grupos y está adaptada a terrenos de gran altitud.'
+    originHabitat:'Andes sudamericanos.',
+    diet:'Herbívora. Consume pastos y hierbas.',
+    behavior:'Es social y está adaptada a terrenos de altura.'
   },
-
-  'Alpaca': {
+  'Alpaca':{
     type:'Mamífero',
     scientificName:'Vicugna pacos',
     family:'Camelidae',
-    originHabitat:'Originaria de los Andes centrales. Habita pastizales y bofedales de gran altitud.',
-    diet:'Herbívora. Se alimenta principalmente de pastos y vegetación.',
-    behavior:'Social y tranquila. Vive en grupos y suele permanecer cerca de otros miembros de su rebaño.'
+    originHabitat:'Pastizales y bofedales andinos.',
+    diet:'Herbívora. Consume pastos.',
+    behavior:'Es social y suele vivir en grupos.'
   },
-
-  'Vicuña': {
+  'Vicuña':{
     type:'Mamífero silvestre',
     scientificName:'Vicugna vicugna',
     family:'Camelidae',
-    originHabitat:'Andes de Sudamérica. Habita zonas altoandinas, puna y pastizales de gran altitud.',
-    diet:'Herbívora. Consume pastos y vegetación propia de los Andes.',
-    behavior:'Silvestre y gregaria. Suele formar grupos familiares y permanece alerta ante posibles amenazas.'
+    originHabitat:'Andes sudamericanos y zonas altoandinas.',
+    diet:'Herbívora. Consume pastos.',
+    behavior:'Es gregaria y permanece alerta.'
   },
-
-  'Cóndor andino': {
+  'Cóndor andino':{
     type:'Ave',
     scientificName:'Vultur gryphus',
     family:'Cathartidae',
-    originHabitat:'Cordillera de los Andes. Habita montañas, acantilados y zonas abiertas de gran altitud.',
-    diet:'Carroñero. Se alimenta principalmente de animales muertos.',
-    behavior:'Planea durante largos periodos aprovechando las corrientes de aire y puede desplazarse grandes distancias.'
+    originHabitat:'Cordillera de los Andes.',
+    diet:'Carroñero. Consume animales muertos.',
+    behavior:'Planea aprovechando las corrientes de aire.'
   },
-
-  'Oso de anteojos': {
+  'Oso de anteojos':{
     type:'Mamífero',
     scientificName:'Tremarctos ornatus',
     family:'Ursidae',
-    originHabitat:'Bosques andinos y bosques nublados de Sudamérica.',
-    diet:'Omnívoro. Consume frutos, plantas, bromelias y ocasionalmente animales.',
-    behavior:'Generalmente solitario y principalmente arborícola. Puede trepar árboles en busca de alimento.'
+    originHabitat:'Bosques andinos y bosques nublados.',
+    diet:'Omnívoro. Consume frutos y plantas.',
+    behavior:'Es generalmente solitario y puede trepar árboles.'
   },
-
-  'Jaguar': {
+  'Jaguar':{
     type:'Mamífero',
     scientificName:'Panthera onca',
     family:'Felidae',
-    originHabitat:'Selvas tropicales, bosques y humedales de América.',
-    diet:'Carnívoro. Caza diferentes mamíferos, reptiles y otros animales.',
-    behavior:'Solitario y territorial. Es un excelente nadador y suele desarrollar gran parte de su actividad de forma discreta.'
+    originHabitat:'Selvas, bosques y humedales de América.',
+    diet:'Carnívoro. Consume diferentes animales.',
+    behavior:'Es solitario y territorial.'
   },
-
-  'Ronsoco': {
+  'Ronsoco':{
     type:'Mamífero',
     scientificName:'Hydrochoerus hydrochaeris',
     family:'Caviidae',
-    originHabitat:'Humedales, pantanos, riberas de ríos y lagunas de Sudamérica.',
+    originHabitat:'Humedales y riberas de Sudamérica.',
     diet:'Herbívoro. Consume pastos y plantas acuáticas.',
-    behavior:'Social y semiacuático. Vive en grupos y pasa bastante tiempo cerca del agua.'
+    behavior:'Es social y semiacuático.'
   },
-
-  'Tucán': {
+  'Tucán':{
     type:'Ave',
     scientificName:UNKNOWN,
     family:'Ramphastidae',
-    originHabitat:'Selvas tropicales y bosques húmedos de América Central y Sudamérica.',
-    diet:'Principalmente frugívoro. Consume frutos y también pequeños animales.',
-    behavior:'Arborícola y generalmente social. Busca alimento entre las ramas de los árboles.'
+    originHabitat:'Selvas tropicales y bosques húmedos.',
+    diet:'Principalmente frugívoro.',
+    behavior:'Vive y busca alimento entre los árboles.'
   },
-
-  'Delfín rosado': {
+  'Delfín rosado':{
     type:'Mamífero acuático',
     scientificName:'Inia geoffrensis',
     family:'Iniidae',
-    originHabitat:'Ríos, lagunas y bosques inundables de la cuenca amazónica y del Orinoco.',
-    diet:'Carnívoro. Consume principalmente peces y otros animales acuáticos.',
-    behavior:'Acuático y generalmente solitario o presente en grupos pequeños. Utiliza la ecolocalización para orientarse.'
+    originHabitat:'Ríos y lagunas de la cuenca amazónica.',
+    diet:'Carnívoro. Consume principalmente peces.',
+    behavior:'Utiliza la ecolocalización para orientarse.'
+  },
+  'Elefante':{
+    type:'Mamífero',
+    scientificName:UNKNOWN,
+    family:'Elephantidae',
+    originHabitat:'Sabanas y bosques de África y Asia.',
+    diet:'Herbívoro.',
+    behavior:'Es social y suele vivir en grupos familiares.'
+  },
+  'León':{
+    type:'Mamífero',
+    scientificName:'Panthera leo',
+    family:'Felidae',
+    originHabitat:'Sabanas y pastizales africanos.',
+    diet:'Carnívoro.',
+    behavior:'Vive en grupos sociales llamados manadas.'
+  },
+  'Tigre':{
+    type:'Mamífero',
+    scientificName:'Panthera tigris',
+    family:'Felidae',
+    originHabitat:'Bosques y otros hábitats asiáticos.',
+    diet:'Carnívoro.',
+    behavior:'Es generalmente solitario y territorial.'
+  },
+  'Mono':{
+    type:'Mamífero',
+    scientificName:UNKNOWN,
+    family:UNKNOWN,
+    originHabitat:'Bosques y selvas, según la especie.',
+    diet:'Variable según la especie.',
+    behavior:'Muchas especies son sociales y arborícolas.'
+  },
+  'Zorro':{
+    type:'Mamífero',
+    scientificName:UNKNOWN,
+    family:'Canidae',
+    originHabitat:'Bosques, praderas y otros ambientes.',
+    diet:'Omnívoro.',
+    behavior:'Suele ser cauteloso y adaptable.'
+  },
+  'Lobo':{
+    type:'Mamífero',
+    scientificName:'Canis lupus',
+    family:'Canidae',
+    originHabitat:'Bosques, tundras y praderas.',
+    diet:'Carnívoro.',
+    behavior:'Es social y puede vivir en manadas.'
+  },
+  'Venado':{
+    type:'Mamífero',
+    scientificName:UNKNOWN,
+    family:'Cervidae',
+    originHabitat:'Bosques y pastizales.',
+    diet:'Herbívoro.',
+    behavior:'Suele ser cauteloso y puede vivir en grupos.'
+  },
+  'Cerdo':{
+    type:'Mamífero',
+    scientificName:'Sus scrofa domesticus',
+    family:'Suidae',
+    originHabitat:'Granjas y entornos domésticos.',
+    diet:'Omnívoro.',
+    behavior:'Es social y tiene un olfato desarrollado.'
+  },
+  'Pato':{
+    type:'Ave',
+    scientificName:UNKNOWN,
+    family:'Anatidae',
+    originHabitat:'Lagos, ríos y humedales.',
+    diet:'Variable según la especie.',
+    behavior:'Suele permanecer cerca del agua.'
   }
 }
 
-function getAnimalKnowledge(name) {
-  return ANIMAL_KNOWLEDGE[name] || null
+function getAnimalKnowledge(name){
+  return ANIMAL_KNOWLEDGE[name]||null
+}
+
+function visionDescription(detections,result){
+  const name=result?.name||'elemento'
+  const category=result?.category
+
+  if(category==='Animal'){
+    const knowledge=getAnimalKnowledge(name)
+
+    if(knowledge){
+      return `En la fotografía se observa ${getSpanishArticle(name)} ${name.toLowerCase()}. Es ${knowledge.type.toLowerCase()}. Su alimentación es ${knowledge.diet.toLowerCase()} ${knowledge.behavior}`
+    }
+
+    return `En la fotografía se observa un animal identificado como ${name.toLowerCase()}. La identificación se basa en el análisis visual y puede requerir confirmación.`
+  }
+
+  if(category==='Planta'){
+    return `En la fotografía se observa una planta identificada como ${name.toLowerCase()}. La identificación visual puede requerir confirmación.`
+  }
+
+  if(category==='Insecto'){
+    return `En la fotografía se observa ${getSpanishArticle(name)} ${name.toLowerCase()}. La identificación se basa en el análisis visual.`
+  }
+
+  if(category==='Objeto'){
+    const description=OBJECT_DESCRIPTIONS[name]
+
+    return description
+      ?`En la fotografía se observa ${getSpanishArticle(name)} ${name.toLowerCase()}. ${description}`
+      :`En la fotografía se observa ${getSpanishArticle(name)} ${name.toLowerCase()}. El sistema reconoce el objeto visualmente, pero no confirma su marca, modelo ni material.`
+  }
+
+  if(!detections.length){
+    return `En la fotografía se identifica posiblemente ${name.toLowerCase()}. No se detectaron suficientes elementos adicionales.`
+  }
+
+  const names=[...new Set(
+    detections.slice(0,3).map(item=>translateDetectedName(item.name))
+  )]
+
+  const elements=names.length===1
+    ?names[0]
+    :names.length===2
+      ?`${names[0]} y ${names[1]}`
+      :`${names.slice(0,-1).join(', ')} y ${names.at(-1)}`
+
+  return `En la fotografía se observan ${elements}.`
 }
 
 // =====================================
 // ANALYZE VISION AI
 // =====================================
 
-export async function analyzeVisionImage(image,onProgress) {
-  if (!image) {
+export async function analyzeVisionImage(image,onProgress){
+  if(!image){
     throw new Error('No se recibió una fotografía.')
   }
 
-  // MobileCLIP realiza la identificación principal.
-  const result = await identifyImage(image,onProgress)
+  const result=await identifyImage(image,onProgress)
 
-  // Si se identifica un perro, se estima su posible raza.
-  let dogBreed = null
+  let dogBreed=null
 
-  if (result.category === 'Animal' && result.name === 'Perro') {
-    try {
-      dogBreed = await identifyDogBreed(image,onProgress)
-    } catch (error) {
+  if(result.category==='Animal'&&result.name==='Perro'){
+    try{
+      dogBreed=await identifyDogBreed(image,onProgress)
+    }catch(error){
       console.warn('No se pudo estimar la raza:',error)
     }
   }
 
-  const imageElement = await loadVisionImage(image)
+  const imageElement=await loadVisionImage(image)
 
-  // YOLO detecta elementos y personas.
-  const detections = await runExclusive(async()=>{
-    try {
-      return await detectObjectsInternal(
-        imageElement,
-        onProgress
-      )
-    } finally {
+  const detections=await runExclusive(async()=>{
+    try{
+      return await detectObjectsInternal(imageElement,onProgress)
+    }finally{
       await releaseYoloModel()
     }
   })
 
-  // La detección de personas tiene prioridad.
-  const personDetection = detections.find(
+  const personDetection=detections.find(
     item=>String(item.name).toLowerCase()==='person'
   )
 
-  if (personDetection) {
+  if(personDetection){
     return {
       category:'Persona',
       name:'Persona',
@@ -1276,102 +1236,75 @@ export async function analyzeVisionImage(image,onProgress) {
       characteristics:'Se detectó una persona en la fotografía.',
       care:UNKNOWN,
       confidence:Math.round(personDetection.score*100),
-      description:'La fotografía muestra una persona. El sistema reconoce la presencia humana, pero no identifica su identidad ni determina características personales.'
+      description:'La fotografía muestra una persona. El sistema reconoce su presencia, pero no identifica su identidad ni determina características personales.'
     }
   }
 
-  // La puntuación pertenece a MobileCLIP.
-  const relativeScore = Number(
+  const relativeScore=Number(
     result.characteristics?.match(/[\d.]+/)?.[0]||0
   )
 
-  const confidence = Math.max(
+  const confidence=Math.max(
     0,
     Math.min(100,Math.round(relativeScore))
   )
 
-  const knowledge = result.category === 'Animal'
-    ? getAnimalKnowledge(result.name)
-    : null
+  const knowledge=result.category==='Animal'
+    ?getAnimalKnowledge(result.name)
+    :null
 
-  const isObject = result.category === 'Objeto'
+  const isObject=result.category==='Objeto'
 
-  const type = knowledge?.type ||
+  const type=knowledge?.type||
     (isObject
-      ? CANDIDATE_TYPES[result.name] || 'Objeto'
-      : result.type)
+      ?CANDIDATE_TYPES[result.name]||'Objeto'
+      :result.type)
 
-  const objectFunction = isObject
-    ? CANDIDATE_FUNCTIONS[result.name] || UNKNOWN
-    : UNKNOWN
+  const objectFunction=isObject
+    ?CANDIDATE_FUNCTIONS[result.name]||UNKNOWN
+    :UNKNOWN
 
   return {
     ...result,
-
-    ...(knowledge || {}),
-
+    ...(knowledge||{}),
     type,
-
-    function:knowledge
-      ? 'No aplica.'
-      : objectFunction,
-
-    breed:result.name === 'Perro'
-      ? dogBreed
-        ? `Posible raza: ${dogBreed.name}${dogBreed.alternatives.length
-            ? `. Otras posibilidades: ${dogBreed.alternatives.join(', ')}`
-            : ''}`
-        : 'Raza no identificada'
-      : 'Solo en perros',
-
+    function:knowledge?'No aplica.':objectFunction,
+    breed:result.name==='Perro'
+      ?dogBreed
+        ?`Posible raza: ${dogBreed.name}${dogBreed.alternatives.length
+          ?`. Otras posibilidades: ${dogBreed.alternatives.join(', ')}`
+          :''}`
+        :'Raza no identificada'
+      :'Solo en perros',
     confidence,
-
     description:visionDescription(detections,result)
   }
 }
 
 // =====================================
-// PRECARGA DE MODELOS PARA AI LAB
+// PRECARGA PARA AI LAB
 // =====================================
 
-export async function preloadAnalyzerModel(id,onProgress) {
-  return runExclusive(async () => {
-    const report = info => onProgress?.(info)
+export async function preloadAnalyzerModel(id,onProgress){
+  return runExclusive(async()=>{
+    const report=info=>onProgress?.(info)
 
-    if (id === 'analyzer:yolo26n') {
-      try {
-        report({
-          status:'loading'
-        })
-
+    if(id==='analyzer:yolo26n'){
+      try{
+        report({status:'loading'})
         await getYoloModel(report)
-
-        report({
-          status:'ready',
-          progress:100
-        })
-
+        report({status:'ready',progress:100})
         return true
-
-      } finally {
+      }finally{
         await releaseYoloModel()
       }
     }
 
-    if (id === 'analyzer:mobileclip') {
-      report({
-        status:'loading'
-      })
-
-      const models = await getClassifier(report)
-
+    if(id==='analyzer:mobileclip'){
+      report({status:'loading'})
+      const models=await getClassifier(report)
       await getCandidateEmbeddings(models)
-
-      report({
-        status:'ready',
-        progress:100
-      })
-
+      report({status:'ready',progress:100})
       return true
     }
 
@@ -1380,11 +1313,11 @@ export async function preloadAnalyzerModel(id,onProgress) {
 }
 
 // =====================================
-// LIBERAR SOLO YOLO
+// LIBERAR YOLO
 // =====================================
 
-export async function closeYoloAnalyzer() {
-  await runExclusive(async () => {
+export async function closeYoloAnalyzer(){
+  await runExclusive(async()=>{
     await releaseYoloModel()
   })
 }
@@ -1393,18 +1326,18 @@ export async function closeYoloAnalyzer() {
 // LIBERAR TODOS LOS MODELOS
 // =====================================
 
-export async function closeAnalyzer() {
-  await runExclusive(async () => {
+export async function closeAnalyzer(){
+  await runExclusive(async()=>{
     await releaseYoloModel()
 
-    if (classifier) {
+    if(classifier){
       await disposeResource(classifier.textModel)
       await disposeResource(classifier.visionModel)
     }
 
-    classifier = null
-    classifierPromise = null
-    candidateEmbeddingsPromise = null
-    dogBreedEmbeddingsPromise = null
+    classifier=null
+    classifierPromise=null
+    candidateEmbeddingsPromise=null
+    dogBreedEmbeddingsPromise=null
   })
 }
