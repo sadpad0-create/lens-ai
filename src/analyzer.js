@@ -1,12 +1,10 @@
 
 import {
-  AutoProcessor,
   AutoTokenizer,
-  AutoModelForVision2Seq,
+  AutoProcessor,
   CLIPTextModelWithProjection,
   CLIPVisionModelWithProjection,
   RawImage,
-  load_image,
   dot,
   softmax,
   env
@@ -14,7 +12,6 @@ import {
 
 import {YOLO} from '@ultralytics/yolo'
 
-const VLM_ID = 'HuggingFaceTB/SmolVLM-256M-Instruct'
 const MOBILE_MODEL = 'Xenova/mobileclip_s0'
 
 const YOLO_URL =
@@ -22,7 +19,6 @@ const YOLO_URL =
 
 const YOLO_CACHE = 'lens-analyzer'
 
-let descriptionPromise = null
 let classifier = null
 let classifierPromise = null
 let candidateEmbeddingsPromise = null
@@ -44,9 +40,7 @@ try {
 
 function runExclusive(task) {
   const execution = analyzerQueue.then(task,task)
-
   analyzerQueue = execution.catch(() => {})
-
   return execution
 }
 
@@ -70,24 +64,9 @@ async function disposeResource(resource) {
 
 async function releaseYoloModel() {
   const model = yoloModel
-
   yoloModel = null
   yoloPromise = null
-
   await disposeResource(model)
-}
-
-async function releaseDescriptionModel() {
-  const pending = descriptionPromise
-
-  descriptionPromise = null
-
-  if (!pending) return
-
-  try {
-    const {model} = await pending
-    await disposeResource(model)
-  } catch {}
 }
 
 // =====================================
@@ -103,12 +82,10 @@ async function getYoloModel(onProgress) {
 
       try {
         const cache = await caches.open(YOLO_CACHE)
-
         let response = await cache.match(YOLO_URL)
 
         if (!response) {
           onProgress?.({status:'download'})
-
           response = await fetch(YOLO_URL)
 
           if (!response.ok) {
@@ -135,9 +112,7 @@ async function getYoloModel(onProgress) {
           `No se pudo cargar YOLO: ${error.message}`
         )
       } finally {
-        if (objectUrl) {
-          URL.revokeObjectURL(objectUrl)
-        }
+        if (objectUrl) URL.revokeObjectURL(objectUrl)
       }
     })().catch(error => {
       yoloPromise = null
@@ -146,55 +121,6 @@ async function getYoloModel(onProgress) {
   }
 
   return yoloPromise
-}
-
-// =====================================
-// SMOLVLM: CARGA EN WASM Q4
-// =====================================
-
-async function getDescriptionModel(onProgress) {
-  if (!descriptionPromise) {
-    descriptionPromise = (async () => {
-      onProgress?.({status:'loading'})
-
-      let processor
-      let model
-
-      try {
-        processor = await AutoProcessor.from_pretrained(
-          VLM_ID,
-          {progress_callback:onProgress}
-        )
-
-        model = await AutoModelForVision2Seq.from_pretrained(
-          VLM_ID,
-          {
-            device:'wasm',
-            dtype:{
-              embed_tokens:'q8',
-              vision_encoder:'q4',
-              decoder_model_merged:'q4'
-            },
-            progress_callback:onProgress
-          }
-        )
-
-        return {processor,model}
-
-      } catch (error) {
-        await disposeResource(model)
-
-        throw new Error(
-          `Error cargando SmolVLM: ${error.message}`
-        )
-      }
-    })().catch(error => {
-      descriptionPromise = null
-      throw error
-    })
-  }
-
-  return descriptionPromise
 }
 
 // =====================================
@@ -245,208 +171,6 @@ async function getClassifier(onProgress) {
   }
 
   return classifierPromise
-}
-
-// =====================================
-// REDIMENSIONAR IMAGEN
-// =====================================
-
-async function resizeForVision(image,maxSide=224) {
-  let bitmap = null
-
-  try {
-    const response = await fetch(image)
-
-    if (!response.ok) {
-      throw new Error('No se pudo leer la fotografía.')
-    }
-
-    const blob = await response.blob()
-    bitmap = await createImageBitmap(blob)
-
-    const scale = Math.min(
-      1,
-      maxSide / Math.max(bitmap.width,bitmap.height)
-    )
-
-    const width = Math.max(
-      1,
-      Math.round(bitmap.width*scale)
-    )
-
-    const height = Math.max(
-      1,
-      Math.round(bitmap.height*scale)
-    )
-
-    const canvas = document.createElement('canvas')
-
-    canvas.width = width
-    canvas.height = height
-
-    const context = canvas.getContext('2d')
-
-    if (!context) {
-      throw new Error('No se pudo preparar la imagen.')
-    }
-
-    context.drawImage(bitmap,0,0,width,height)
-
-    const resized = await new Promise(resolve => {
-      canvas.toBlob(resolve,'image/jpeg',0.65)
-    })
-
-    canvas.width = 1
-    canvas.height = 1
-
-    if (!resized) {
-      throw new Error('No se pudo comprimir la imagen.')
-    }
-
-    return URL.createObjectURL(resized)
-
-  } finally {
-    bitmap?.close()
-  }
-}
-
-// =====================================
-// GENERACIÓN DE TEXTO
-// =====================================
-
-async function generateImageText(
-  image,
-  instruction,
-  onProgress,
-  maxTokens=16
-) {
-  const {processor,model} =
-    await getDescriptionModel(onProgress)
-
-  let preparedImage = image
-  let temporaryUrl = false
-
-  let inputImage = null
-  let inputs = null
-  let output = null
-
-  try {
-    preparedImage = await resizeForVision(image,224)
-    temporaryUrl = true
-
-    onProgress?.({status:'processing'})
-
-    inputImage = await load_image(preparedImage)
-
-    const messages = [{
-      role:'user',
-      content:[
-        {type:'image'},
-        {type:'text',text:instruction}
-      ]
-    }]
-
-    const prompt = processor.apply_chat_template(
-      messages,
-      {
-        tokenize:false,
-        add_generation_prompt:true
-      }
-    )
-
-    inputs = await processor(
-      prompt,
-      [inputImage]
-    )
-
-    onProgress?.({status:'generating'})
-
-    output = await model.generate({
-      ...inputs,
-      max_new_tokens:maxTokens,
-      do_sample:false
-    })
-
-    const inputLength =
-      inputs.input_ids?.dims?.[1] || 0
-
-    const outputIds = output.tolist()
-
-    const sequences = Array.isArray(outputIds[0])
-      ? outputIds
-      : [outputIds]
-
-    const generatedIds = sequences.map(sequence =>
-      inputLength > 0
-        ? sequence.slice(inputLength)
-        : sequence
-    )
-
-    const decoded = processor.batch_decode(
-      generatedIds,
-      {skip_special_tokens:true}
-    )
-
-    const result = (decoded?.[0] || '')
-      .replace(/^assistant\s*:/i,'')
-      .trim()
-
-    if (!result) {
-      throw new Error(
-        'SmolVLM no generó una descripción.'
-      )
-    }
-
-    return result
-
-  } finally {
-    await disposeResource(output)
-
-    if (inputs) {
-      for (const value of Object.values(inputs)) {
-        await disposeResource(value)
-      }
-    }
-
-    await disposeResource(inputImage)
-
-    if (temporaryUrl) {
-      URL.revokeObjectURL(preparedImage)
-    }
-  }
-}
-
-// =====================================
-// IMAGE ANALYZER: DESCRIPCIÓN GENERAL
-// =====================================
-
-export async function describeImage(image,onProgress) {
-  return runExclusive(async () => {
-    if (!image) {
-      throw new Error('No se recibió una fotografía.')
-    }
-
-    try {
-      const prompt =
-        'Describe esta imagen en español con una sola oración. ' +
-        'Menciona los objetos principales y el entorno visible. ' +
-        'No inventes detalles.'
-
-      const result = await generateImageText(
-        image,
-        prompt,
-        onProgress,
-        16
-      )
-
-      onProgress?.({status:'done'})
-
-      return result
-
-    } finally {
-      await releaseDescriptionModel()
-    }
-  })
 }
 
 // =====================================
@@ -535,13 +259,10 @@ async function getCandidateEmbeddings(models) {
     candidateEmbeddingsPromise = (async () => {
       const texts = CANDIDATES.map(item => item.label)
 
-      const inputs = models.tokenizer(
-        texts,
-        {
-          padding:'max_length',
-          truncation:true
-        }
-      )
+      const inputs = models.tokenizer(texts,{
+        padding:'max_length',
+        truncation:true
+      })
 
       const output = await models.textModel(inputs)
 
@@ -572,7 +293,6 @@ export async function identifyImage(image,onProgress) {
 
   const inputImage = await RawImage.read(image)
   const imageInputs = await models.processor(inputImage)
-
   const output = await models.visionModel(imageInputs)
 
   const imageEmbeddings = output.image_embeds
@@ -654,10 +374,6 @@ export async function identifyImage(image,onProgress) {
   }
 }
 
-// =====================================
-// CLASIFICADOR PARA IMAGE ANALYZER
-// =====================================
-
 export async function classifyImage(image,onProgress) {
   return identifyImage(image,onProgress)
 }
@@ -666,6 +382,44 @@ export async function classifyImage(image,onProgress) {
 // YOLO: DETECCIÓN DE OBJETOS
 // =====================================
 
+async function detectObjectsInternal(image,onProgress) {
+  const model = await getYoloModel(onProgress)
+
+  onProgress?.({status:'generating'})
+
+  const results = await model.predict(image,{
+    conf:0.10,
+    iou:0.50
+  })
+
+  const result = Array.isArray(results)
+    ? results[0]
+    : results
+
+  const rawBoxes = result?.boxes || []
+
+  return Array.from(rawBoxes)
+    .map(box => ({
+      x1:Number(box.x1),
+      y1:Number(box.y1),
+      x2:Number(box.x2),
+      y2:Number(box.y2),
+      name:box.name || 'Objeto',
+      score:Number(box.conf ?? box.score ?? 0)
+    }))
+    .filter(box =>
+      Number.isFinite(box.x1) &&
+      Number.isFinite(box.y1) &&
+      Number.isFinite(box.x2) &&
+      Number.isFinite(box.y2) &&
+      Number.isFinite(box.score) &&
+      box.x2 > box.x1 &&
+      box.y2 > box.y1 &&
+      box.score >= 0.10
+    )
+    .sort((a,b)=>b.score-a.score)
+}
+
 export async function detectObjects(image,onProgress) {
   return runExclusive(async () => {
     if (!image) {
@@ -673,48 +427,170 @@ export async function detectObjects(image,onProgress) {
     }
 
     try {
-      const model = await getYoloModel(onProgress)
+      const boxes = await detectObjectsInternal(image,onProgress)
+      onProgress?.({status:'done'})
+      return boxes
+    } finally {
+      await releaseYoloModel()
+    }
+  })
+}
 
-      onProgress?.({status:'generating'})
+// =====================================
+// DESCRIPCIÓN GENERAL SIN OTRO MODELO
+// =====================================
 
-      const results = await model.predict(image,{
-        conf:0.10,
-        iou:0.50
-      })
+const SPANISH_LABELS = {
+  person:'persona',
+  bicycle:'bicicleta',
+  car:'automóvil',
+  motorcycle:'motocicleta',
+  airplane:'avión',
+  bus:'autobús',
+  train:'tren',
+  truck:'camión',
+  boat:'barco',
+  traffic_light:'semáforo',
+  fire_hydrant:'hidrante',
+  stop_sign:'señal de alto',
+  parking_meter:'parquímetro',
+  bench:'banco',
+  bird:'ave',
+  cat:'gato',
+  dog:'perro',
+  horse:'caballo',
+  sheep:'oveja',
+  cow:'vaca',
+  elephant:'elefante',
+  bear:'oso',
+  zebra:'cebra',
+  giraffe:'jirafa',
+  backpack:'mochila',
+  umbrella:'paraguas',
+  handbag:'bolso',
+  tie:'corbata',
+  suitcase:'maleta',
+  frisbee:'disco volador',
+  skis:'esquís',
+  snowboard:'tabla de snowboard',
+  sports_ball:'pelota',
+  kite:'cometa',
+  baseball_bat:'bate',
+  baseball_glove:'guante de béisbol',
+  skateboard:'patineta',
+  surfboard:'tabla de surf',
+  tennis_racket:'raqueta',
+  bottle:'botella',
+  wine_glass:'copa',
+  cup:'taza',
+  fork:'tenedor',
+  knife:'cuchillo',
+  spoon:'cuchara',
+  bowl:'tazón',
+  banana:'plátano',
+  apple:'manzana',
+  sandwich:'sándwich',
+  orange:'naranja',
+  broccoli:'brócoli',
+  carrot:'zanahoria',
+  hot_dog:'perro caliente',
+  pizza:'pizza',
+  donut:'dona',
+  cake:'pastel',
+  chair:'silla',
+  couch:'sofá',
+  potted_plant:'planta en maceta',
+  bed:'cama',
+  dining_table:'mesa',
+  toilet:'inodoro',
+  tv:'televisor',
+  laptop:'computadora portátil',
+  mouse:'ratón',
+  remote:'control remoto',
+  keyboard:'teclado',
+  cell_phone:'teléfono',
+  microwave:'microondas',
+  oven:'horno',
+  toaster:'tostadora',
+  sink:'lavadero',
+  refrigerator:'refrigerador',
+  book:'libro',
+  clock:'reloj',
+  vase:'florero',
+  scissors:'tijeras',
+  teddy_bear:'oso de peluche',
+  hair_drier:'secador',
+  toothbrush:'cepillo de dientes'
+}
 
-      const result = Array.isArray(results)
-        ? results[0]
-        : results
+function translateDetectedName(name) {
+  const key = String(name || 'Objeto')
+    .toLowerCase()
+    .trim()
+    .replaceAll(' ','_')
 
-      const rawBoxes = result?.boxes || []
+  return SPANISH_LABELS[key] || String(name || 'objeto')
+}
 
-      const boxes = Array.from(rawBoxes)
-        .map(box => ({
-          x1:Number(box.x1),
-          y1:Number(box.y1),
-          x2:Number(box.x2),
-          y2:Number(box.y2),
-          name:box.name || 'Objeto',
-          score:Number(box.conf ?? box.score ?? 0)
-        }))
-        .filter(box =>
-          Number.isFinite(box.x1) &&
-          Number.isFinite(box.y1) &&
-          Number.isFinite(box.x2) &&
-          Number.isFinite(box.y2) &&
-          Number.isFinite(box.score) &&
-          box.x2 > box.x1 &&
-          box.y2 > box.y1 &&
-          box.score >= 0.10
-        )
-        .sort((a,b)=>b.score-a.score)
+function buildGeneralDescription(detections = []) {
+  if (!detections.length) {
+    return 'No se detectaron objetos reconocibles; intenta una fotografía más clara y cercana.'
+  }
+
+  const counts = new Map()
+
+  for (const detection of detections) {
+    const name = translateDetectedName(detection.name)
+    counts.set(name,(counts.get(name) || 0) + 1)
+  }
+
+  const items = Array.from(counts.entries())
+    .slice(0,4)
+    .map(([name,count]) =>
+      count > 1 ? `${count} ${name}s` : name
+    )
+
+  let objectsText = ''
+
+  if (items.length === 1) {
+    objectsText = items[0]
+  } else if (items.length === 2) {
+    objectsText = `${items[0]} y ${items[1]}`
+  } else {
+    objectsText =
+      `${items.slice(0,-1).join(', ')} y ${items.at(-1)}`
+  }
+
+  return `En la imagen se observan ${objectsText}, formando parte de la escena capturada.`
+}
+
+export async function describeImage(
+  image,
+  onProgress,
+  previousDetections = null
+) {
+  return runExclusive(async () => {
+    if (!image && !previousDetections) {
+      throw new Error('No se recibió una fotografía.')
+    }
+
+    let detections = previousDetections
+
+    try {
+      if (!Array.isArray(detections)) {
+        detections = await detectObjectsInternal(image,onProgress)
+      }
+
+      const description = buildGeneralDescription(detections)
 
       onProgress?.({status:'done'})
 
-      return boxes
+      return description
 
     } finally {
-      await releaseYoloModel()
+      if (!previousDetections) {
+        await releaseYoloModel()
+      }
     }
   })
 }
@@ -725,11 +601,9 @@ export async function detectObjects(image,onProgress) {
 
 export async function preloadAnalyzerModel(id,onProgress) {
   return runExclusive(async () => {
-    const report=info=>{
-      onProgress?.(info)
-    }
+    const report = info => onProgress?.(info)
 
-    if(id==='analyzer:yolo26n'){
+    if (id === 'analyzer:yolo26n') {
       try {
         report({status:'loading'})
         await getYoloModel(report)
@@ -740,20 +614,9 @@ export async function preloadAnalyzerModel(id,onProgress) {
       }
     }
 
-    if(id==='analyzer:smolvlm'){
-      try {
-        report({status:'loading'})
-        await getDescriptionModel(report)
-        report({status:'ready',progress:100})
-        return true
-      } finally {
-        await releaseDescriptionModel()
-      }
-    }
-
-    if(id==='analyzer:mobileclip'){
+    if (id === 'analyzer:mobileclip') {
       report({status:'loading'})
-      const models=await getClassifier(report)
+      const models = await getClassifier(report)
       await getCandidateEmbeddings(models)
       report({status:'ready',progress:100})
       return true
@@ -764,13 +627,12 @@ export async function preloadAnalyzerModel(id,onProgress) {
 }
 
 // =====================================
-// LIBERAR TODOS LOS MODELOS
+// LIBERAR MODELOS
 // =====================================
 
 export async function closeAnalyzer() {
   await runExclusive(async () => {
     await releaseYoloModel()
-    await releaseDescriptionModel()
 
     if (classifier) {
       await disposeResource(classifier.textModel)
