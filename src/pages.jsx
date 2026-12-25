@@ -488,7 +488,7 @@ export function Scanner(){
   </>
 }
 
-/* IMAGE ANALYZER — YOLO + SMOLVLM */
+/* IMAGE ANALYZER — YOLO + DESCRIPCIÓN AUTOMÁTICA */
 
 export function Analyzer(){
   const {t,cfg,save}=useApp()
@@ -583,14 +583,11 @@ export function Analyzer(){
 
     const id=++run.current
     const imageElement=img.current
-    const imageUrl=url
 
     setBusy(true)
     setObjects([])
     setDescription('')
     setErr('')
-
-    const errors=[]
 
     try{
       const image=cfg.thumbs
@@ -599,10 +596,7 @@ export function Analyzer(){
 
       if(id!==run.current)return
 
-      /*
-       * YOLO
-       * Si falla, SmolVLM continuará funcionando.
-       */
+      let detections=[]
 
       setPhase(t(
         'Detectando objetos con YOLO...',
@@ -610,80 +604,51 @@ export function Analyzer(){
       ))
 
       try{
-        const detections=await detectObjects(imageElement)
+        const result=await detectObjects(imageElement)
 
         if(id!==run.current)return
 
-        const detected=Array.isArray(detections)
-          ?detections
-          :[]
+        detections=removeDuplicates(
+          Array.isArray(result)?result:[]
+        )
 
-        setObjects(removeDuplicates(detected))
+        setObjects(detections)
 
       }catch(e){
         console.error('LENS YOLO:',e)
-
-        errors.push(
-          t(
-            'YOLO no pudo detectar los objetos.',
-            'YOLO could not detect objects.'
-          )
-        )
+        detections=[]
+        setObjects([])
       }
 
       if(id!==run.current)return
-
-      /*
-       * SMOLVLM
-       * Se ejecuta incluso si YOLO falla.
-       */
 
       setPhase(t(
-        'Generando descripción general con SmolVLM...',
-        'Generating general description with SmolVLM...'
+        'Generando descripción automática...',
+        'Generating automatic description...'
       ))
 
-      try{
-        const detail=await describeImage(imageUrl)
+      const detail=await describeImage(
+        null,
+        null,
+        detections
+      )
 
-        if(id!==run.current)return
+      if(id!==run.current)return
 
-        const cleanDetail=String(detail||'').trim()
+      const cleanDetail=String(detail||'').trim()
 
-        if(!cleanDetail){
-          throw new Error(
-            t(
-              'SmolVLM devolvió una descripción vacía.',
-              'SmolVLM returned an empty description.'
-            )
-          )
-        }
-
-        setDescription(cleanDetail)
-
-        await save('classifier',cleanDetail,image)
-
-      }catch(e){
-        console.error('LENS SmolVLM:',e)
-
-        errors.push(
-          e?.message||
+      if(!cleanDetail){
+        throw new Error(
           t(
-            'No se pudo generar la descripción general.',
-            'Could not generate the general description.'
+            'No se pudo generar la descripción.',
+            'Could not generate the description.'
           )
         )
       }
 
-      if(id!==run.current)return
+      setDescription(cleanDetail)
 
-      if(errors.length){
-        setErr(errors.join(' '))
-      }
-
-      if(errors.length===2){
-        throw new Error(errors.join(' '))
-      }
+      await save('classifier',cleanDetail,image)
 
     }catch(e){
       console.error('LENS Analyzer:',e)
@@ -910,7 +875,7 @@ export function Notice({id}){
   </p>
 }
 
-/* AI LAB — OCHO MODELOS */
+/* AI LAB — SIETE MODELOS */
 
 export function Lab(){
   const {t,cfg,toast,online}=useApp()
@@ -1012,15 +977,6 @@ export function Lab(){
       description:t(
         'Detección de objetos y cuadros delimitadores.',
         'Object detection and bounding boxes.'
-      ),
-      href:'analyzer'
-    },
-    {
-      id:'analyzer:smolvlm',
-      name:'SmolVLM-256M',
-      description:t(
-        'Descripción general de imágenes mediante visión y lenguaje.',
-        'General image descriptions using vision and language.'
       ),
       href:'analyzer'
     },
