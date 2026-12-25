@@ -30,11 +30,65 @@ let candidateEmbeddingsPromise = null
 let yoloModel = null
 let yoloPromise = null
 
+let analyzerQueue = Promise.resolve()
+
 const UNKNOWN = 'No reconocido(a)'
 
 try {
   env.backends.onnx.wasm.numThreads = 1
 } catch {}
+
+// =====================================
+// EVITAR EJECUCIONES SIMULTÁNEAS
+// =====================================
+
+function runExclusive(task) {
+  const execution = analyzerQueue.then(task,task)
+
+  analyzerQueue = execution.catch(() => {})
+
+  return execution
+}
+
+// =====================================
+// LIBERAR RECURSOS
+// =====================================
+
+async function disposeResource(resource) {
+  if (!resource) return
+
+  try {
+    if (typeof resource.dispose === 'function') {
+      await resource.dispose()
+    } else if (typeof resource.release === 'function') {
+      await resource.release()
+    }
+  } catch (error) {
+    console.warn('No se pudo liberar un recurso:',error)
+  }
+}
+
+async function releaseYoloModel() {
+  const model = yoloModel
+
+  yoloModel = null
+  yoloPromise = null
+
+  await disposeResource(model)
+}
+
+async function releaseDescriptionModel() {
+  const pending = descriptionPromise
+
+  descriptionPromise = null
+
+  if (!pending) return
+
+  try {
+    const {model} = await pending
+    await disposeResource(model)
+  } catch {}
+}
 
 // =====================================
 // YOLO: CARGA CON CACHÉ PERSISTENTE
@@ -95,29 +149,7 @@ async function getYoloModel(onProgress) {
 }
 
 // =====================================
-// SMOLVLM: DETECTAR WEBGPU
-// =====================================
-
-async function supportsWebGPU() {
-  try {
-    if (
-      typeof navigator === 'undefined' ||
-      !navigator.gpu
-    ) {
-      return false
-    }
-
-    const adapter = await navigator.gpu.requestAdapter()
-
-    return Boolean(adapter)
-
-  } catch {
-    return false
-  }
-}
-
-// =====================================
-// SMOLVLM: CARGA DEL MODELO
+// SMOLVLM: CARGA EN WASM Q4
 // =====================================
 
 async function getDescriptionModel(onProgress) {
@@ -125,74 +157,40 @@ async function getDescriptionModel(onProgress) {
     descriptionPromise = (async () => {
       onProgress?.({status:'loading'})
 
-      const processor = await AutoProcessor.from_pretrained(
-        VLM_ID,
-        {progress_callback:onProgress}
-      )
+      let processor
+      let model
 
-      const dtype = {
-        embed_tokens:'q8',
-        vision_encoder:'q4',
-        decoder_model_merged:'q4'
-      }
-
-      let model = null
-
-      const webgpu = await supportsWebGPU()
-
-      // PRIMERO INTENTAR WEBGPU
-
-      if (webgpu) {
-        try {
-          onProgress?.({
-            status:'loading',
-            message:'Preparando aceleración gráfica'
-          })
-
-          model = await AutoModelForVision2Seq.from_pretrained(
-            VLM_ID,
-            {
-              device:'webgpu',
-              dtype,
-              progress_callback:onProgress
-            }
-          )
-
-        } catch (error) {
-          console.warn(
-            'SmolVLM WebGPU no disponible. Intentando WASM:',
-            error
-          )
-
-          model = null
-        }
-      }
-
-      // ALTERNATIVA WASM
-
-      if (!model) {
-        onProgress?.({
-          status:'loading',
-          message:'Preparando procesamiento alternativo'
-        })
+      try {
+        processor = await AutoProcessor.from_pretrained(
+          VLM_ID,
+          {progress_callback:onProgress}
+        )
 
         model = await AutoModelForVision2Seq.from_pretrained(
           VLM_ID,
           {
             device:'wasm',
-            dtype,
+            dtype:{
+              embed_tokens:'q8',
+              vision_encoder:'q4',
+              decoder_model_merged:'q4'
+            },
             progress_callback:onProgress
           }
         )
+
+        return {processor,model}
+
+      } catch (error) {
+        await disposeResource(model)
+
+        throw new Error(
+          `Error cargando SmolVLM: ${error.message}`
+        )
       }
-
-      return {processor,model}
-
     })().catch(error => {
       descriptionPromise = null
-      throw new Error(
-        `Error cargando SmolVLM: ${error.message}`
-      )
+      throw error
     })
   }
 
@@ -216,9 +214,7 @@ async function getClassifier(onProgress) {
       const textModel =
         await CLIPTextModelWithProjection.from_pretrained(
           MOBILE_MODEL,
-          {
-            progress_callback:onProgress
-          }
+          {progress_callback:onProgress}
         )
 
       const processor = await AutoProcessor.from_pretrained(
@@ -229,9 +225,7 @@ async function getClassifier(onProgress) {
       const visionModel =
         await CLIPVisionModelWithProjection.from_pretrained(
           MOBILE_MODEL,
-          {
-            progress_callback:onProgress
-          }
+          {progress_callback:onProgress}
         )
 
       const models = {
@@ -257,7 +251,7 @@ async function getClassifier(onProgress) {
 // REDIMENSIONAR IMAGEN
 // =====================================
 
-async function resizeForVision(image,maxSide=384) {
+async function resizeForVision(image,maxSide=224) {
   let bitmap = null
 
   try {
@@ -299,7 +293,7 @@ async function resizeForVision(image,maxSide=384) {
     context.drawImage(bitmap,0,0,width,height)
 
     const resized = await new Promise(resolve => {
-      canvas.toBlob(resolve,'image/jpeg',0.75)
+      canvas.toBlob(resolve,'image/jpeg',0.65)
     })
 
     canvas.width = 1
@@ -324,8 +318,7 @@ async function generateImageText(
   image,
   instruction,
   onProgress,
-  maxTokens=24,
-  resize=true
+  maxTokens=16
 ) {
   const {processor,model} =
     await getDescriptionModel(onProgress)
@@ -333,15 +326,17 @@ async function generateImageText(
   let preparedImage = image
   let temporaryUrl = false
 
+  let inputImage = null
+  let inputs = null
+  let output = null
+
   try {
-    if (resize) {
-      preparedImage = await resizeForVision(image,384)
-      temporaryUrl = preparedImage !== image
-    }
+    preparedImage = await resizeForVision(image,224)
+    temporaryUrl = true
 
     onProgress?.({status:'processing'})
 
-    const inputImage = await load_image(preparedImage)
+    inputImage = await load_image(preparedImage)
 
     const messages = [{
       role:'user',
@@ -359,25 +354,23 @@ async function generateImageText(
       }
     )
 
-    const inputs = await processor(
+    inputs = await processor(
       prompt,
       [inputImage]
     )
 
     onProgress?.({status:'generating'})
 
-    const output = await model.generate({
+    output = await model.generate({
       ...inputs,
       max_new_tokens:maxTokens,
       do_sample:false
     })
 
-    // EXTRAER SOLAMENTE LOS TOKENS NUEVOS
-
-    const outputIds = output.tolist()
-
     const inputLength =
       inputs.input_ids?.dims?.[1] || 0
+
+    const outputIds = output.tolist()
 
     const sequences = Array.isArray(outputIds[0])
       ? outputIds
@@ -404,11 +397,19 @@ async function generateImageText(
       )
     }
 
-    onProgress?.({status:'done'})
-
     return result
 
   } finally {
+    await disposeResource(output)
+
+    if (inputs) {
+      for (const value of Object.values(inputs)) {
+        await disposeResource(value)
+      }
+    }
+
+    await disposeResource(inputImage)
+
     if (temporaryUrl) {
       URL.revokeObjectURL(preparedImage)
     }
@@ -420,22 +421,32 @@ async function generateImageText(
 // =====================================
 
 export async function describeImage(image,onProgress) {
-  if (!image) {
-    throw new Error('No se recibió una fotografía.')
-  }
+  return runExclusive(async () => {
+    if (!image) {
+      throw new Error('No se recibió una fotografía.')
+    }
 
-  const prompt =
-    'Describe brevemente esta imagen en español. ' +
-    'Menciona los objetos principales, animales o personas ' +
-    'y el entorno visible. Usa una sola oración sencilla.'
+    try {
+      const prompt =
+        'Describe esta imagen en español con una sola oración. ' +
+        'Menciona los objetos principales y el entorno visible. ' +
+        'No inventes detalles.'
 
-  return generateImageText(
-    image,
-    prompt,
-    onProgress,
-    24,
-    true
-  )
+      const result = await generateImageText(
+        image,
+        prompt,
+        onProgress,
+        16
+      )
+
+      onProgress?.({status:'done'})
+
+      return result
+
+    } finally {
+      await releaseDescriptionModel()
+    }
+  })
 }
 
 // =====================================
@@ -656,49 +667,56 @@ export async function classifyImage(image,onProgress) {
 // =====================================
 
 export async function detectObjects(image,onProgress) {
-  if (!image) {
-    throw new Error('No se recibió una imagen.')
-  }
+  return runExclusive(async () => {
+    if (!image) {
+      throw new Error('No se recibió una imagen.')
+    }
 
-  const model = await getYoloModel(onProgress)
+    try {
+      const model = await getYoloModel(onProgress)
 
-  onProgress?.({status:'generating'})
+      onProgress?.({status:'generating'})
 
-  const results = await model.predict(image,{
-    conf:0.10,
-    iou:0.50
+      const results = await model.predict(image,{
+        conf:0.10,
+        iou:0.50
+      })
+
+      const result = Array.isArray(results)
+        ? results[0]
+        : results
+
+      const rawBoxes = result?.boxes || []
+
+      const boxes = Array.from(rawBoxes)
+        .map(box => ({
+          x1:Number(box.x1),
+          y1:Number(box.y1),
+          x2:Number(box.x2),
+          y2:Number(box.y2),
+          name:box.name || 'Objeto',
+          score:Number(box.conf ?? box.score ?? 0)
+        }))
+        .filter(box =>
+          Number.isFinite(box.x1) &&
+          Number.isFinite(box.y1) &&
+          Number.isFinite(box.x2) &&
+          Number.isFinite(box.y2) &&
+          Number.isFinite(box.score) &&
+          box.x2 > box.x1 &&
+          box.y2 > box.y1 &&
+          box.score >= 0.10
+        )
+        .sort((a,b)=>b.score-a.score)
+
+      onProgress?.({status:'done'})
+
+      return boxes
+
+    } finally {
+      await releaseYoloModel()
+    }
   })
-
-  const result = Array.isArray(results)
-    ? results[0]
-    : results
-
-  const rawBoxes = result?.boxes || []
-
-  const boxes = Array.from(rawBoxes)
-    .map(box => ({
-      x1:Number(box.x1),
-      y1:Number(box.y1),
-      x2:Number(box.x2),
-      y2:Number(box.y2),
-      name:box.name || 'Objeto',
-      score:Number(box.conf ?? box.score ?? 0)
-    }))
-    .filter(box =>
-      Number.isFinite(box.x1) &&
-      Number.isFinite(box.y1) &&
-      Number.isFinite(box.x2) &&
-      Number.isFinite(box.y2) &&
-      Number.isFinite(box.score) &&
-      box.x2 > box.x1 &&
-      box.y2 > box.y1 &&
-      box.score >= 0.10
-    )
-    .sort((a,b)=>b.score-a.score)
-
-  onProgress?.({status:'done'})
-
-  return boxes
 }
 
 // =====================================
@@ -706,39 +724,61 @@ export async function detectObjects(image,onProgress) {
 // =====================================
 
 export async function preloadAnalyzerModel(id,onProgress) {
-  const report=info=>{
-    onProgress?.(info)
-  }
+  return runExclusive(async () => {
+    const report=info=>{
+      onProgress?.(info)
+    }
 
-  if(id==='analyzer:yolo26n'){
-    report({status:'loading'})
-    await getYoloModel(report)
-    report({status:'ready',progress:100})
-    return true
-  }
+    if(id==='analyzer:yolo26n'){
+      try {
+        report({status:'loading'})
+        await getYoloModel(report)
+        report({status:'ready',progress:100})
+        return true
+      } finally {
+        await releaseYoloModel()
+      }
+    }
 
-  if(id==='analyzer:smolvlm'){
-    report({status:'loading'})
-    await getDescriptionModel(report)
-    report({status:'ready',progress:100})
-    return true
-  }
+    if(id==='analyzer:smolvlm'){
+      try {
+        report({status:'loading'})
+        await getDescriptionModel(report)
+        report({status:'ready',progress:100})
+        return true
+      } finally {
+        await releaseDescriptionModel()
+      }
+    }
 
-  if(id==='analyzer:mobileclip'){
-    report({status:'loading'})
-    const models=await getClassifier(report)
-    await getCandidateEmbeddings(models)
-    report({status:'ready',progress:100})
-    return true
-  }
+    if(id==='analyzer:mobileclip'){
+      report({status:'loading'})
+      const models=await getClassifier(report)
+      await getCandidateEmbeddings(models)
+      report({status:'ready',progress:100})
+      return true
+    }
 
-  throw new Error('Modelo de Analyzer desconocido: '+id)
+    throw new Error('Modelo de Analyzer desconocido: '+id)
+  })
 }
 
 // =====================================
-// COMPATIBILIDAD
+// LIBERAR TODOS LOS MODELOS
 // =====================================
 
-export function closeAnalyzer() {
-  // Conserva los modelos en memoria para reutilizarlos.
+export async function closeAnalyzer() {
+  await runExclusive(async () => {
+    await releaseYoloModel()
+    await releaseDescriptionModel()
+
+    if (classifier) {
+      await disposeResource(classifier.textModel)
+      await disposeResource(classifier.visionModel)
+    }
+
+    classifier = null
+    classifierPromise = null
+    candidateEmbeddingsPromise = null
+  })
 }
