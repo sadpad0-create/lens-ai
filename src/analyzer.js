@@ -31,6 +31,7 @@ let analyzerQueue = Promise.resolve()
 const UNKNOWN = 'No reconocido(a)'
 
 try {
+  env.useBrowserCache = true
   env.backends.onnx.wasm.numThreads = 1
 } catch {}
 
