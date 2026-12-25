@@ -520,7 +520,6 @@ export function Analyzer(){
     }
   },[])
 
-  // Evita cuadros casi idénticos del mismo objeto.
   const removeDuplicates=detections=>{
     const sorted=[...detections].sort(
       (a,b)=>(Number(b.score)||0)-(Number(a.score)||0)
@@ -570,8 +569,6 @@ export function Analyzer(){
 
         const smallerArea=Math.min(area,otherArea)
 
-        // Suprime cajas muy superpuestas o contenidas
-        // que representan el mismo objeto.
         return smallerArea>0&&intersection/smallerArea>0.85
       })
 
@@ -585,71 +582,119 @@ export function Analyzer(){
     if(!img.current||busy)return
 
     const id=++run.current
+    const imageElement=img.current
+    const imageUrl=url
 
     setBusy(true)
     setObjects([])
     setDescription('')
     setErr('')
 
+    const errors=[]
+
     try{
       const image=cfg.thumbs
-        ?await thumb(img.current)
+        ?await thumb(imageElement)
         :null
 
       if(id!==run.current)return
 
-      // 1. YOLO: DETECCIÓN DE VARIOS OBJETOS
+      /*
+       * YOLO
+       * Si falla, SmolVLM continuará funcionando.
+       */
 
       setPhase(t(
         'Detectando objetos con YOLO...',
         'Detecting objects with YOLO...'
       ))
 
-      const detections=await detectObjects(img.current)
+      try{
+        const detections=await detectObjects(imageElement)
 
-      if(id!==run.current)return
+        if(id!==run.current)return
 
-      const detected=Array.isArray(detections)
-        ?detections
-        :[]
+        const detected=Array.isArray(detections)
+          ?detections
+          :[]
 
-      setObjects(removeDuplicates(detected))
+        setObjects(removeDuplicates(detected))
 
-      await new Promise(resolve=>
-        requestAnimationFrame(()=>resolve())
-      )
+      }catch(e){
+        console.error('LENS YOLO:',e)
 
-      if(id!==run.current)return
-
-      // 2. SMOLVLM: DESCRIPCIÓN GENERAL
-
-      setPhase(t(
-        'Describiendo el entorno...',
-        'Describing the surroundings...'
-      ))
-
-      const detail=await describeImage(url)
-
-      if(id!==run.current)return
-
-      if(!detail?.trim()){
-        throw new Error(
-          'No se pudo generar la descripción general.'
+        errors.push(
+          t(
+            'YOLO no pudo detectar los objetos.',
+            'YOLO could not detect objects.'
+          )
         )
       }
 
-      setDescription(detail)
+      if(id!==run.current)return
 
-      // Guardar solamente la descripción general.
+      /*
+       * SMOLVLM
+       * Se ejecuta incluso si YOLO falla.
+       */
 
-      await save('classifier',detail,image)
+      setPhase(t(
+        'Generando descripción general con SmolVLM...',
+        'Generating general description with SmolVLM...'
+      ))
+
+      try{
+        const detail=await describeImage(imageUrl)
+
+        if(id!==run.current)return
+
+        const cleanDetail=String(detail||'').trim()
+
+        if(!cleanDetail){
+          throw new Error(
+            t(
+              'SmolVLM devolvió una descripción vacía.',
+              'SmolVLM returned an empty description.'
+            )
+          )
+        }
+
+        setDescription(cleanDetail)
+
+        await save('classifier',cleanDetail,image)
+
+      }catch(e){
+        console.error('LENS SmolVLM:',e)
+
+        errors.push(
+          e?.message||
+          t(
+            'No se pudo generar la descripción general.',
+            'Could not generate the general description.'
+          )
+        )
+      }
+
+      if(id!==run.current)return
+
+      if(errors.length){
+        setErr(errors.join(' '))
+      }
+
+      if(errors.length===2){
+        throw new Error(errors.join(' '))
+      }
 
     }catch(e){
       console.error('LENS Analyzer:',e)
 
       if(id===run.current){
         setErr(
-          `Error en el análisis: ${e?.message||'Error desconocido'}`
+          e?.message||
+          t(
+            'No se pudo completar el análisis.',
+            'Could not complete the analysis.'
+          )
         )
       }
     }finally{
@@ -699,8 +744,6 @@ export function Analyzer(){
           )
 
           const label=`${name} ${confidence}%`
-
-          // Letras más grandes para pantallas de celular.
 
           const fontSize=Math.max(
             16,
