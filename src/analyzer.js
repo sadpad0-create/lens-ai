@@ -1,3 +1,4 @@
+
 import {
   AutoTokenizer,
   AutoProcessor,
@@ -85,8 +86,9 @@ async function getClassifier(onProgress){
   return classifierPromise
 }
 
+// CAMBIO: comprobar directamente el clasificador cargado.
 function requireMobileCLIP(){
-  if(!mobileclipReady||!classifier){
+  if(!classifier){
     throw new Error('MobileCLIP S0 no está preparado. Ve a AI Lab y verifica ese modelo.')
   }
 }
