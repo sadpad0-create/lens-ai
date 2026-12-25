@@ -101,13 +101,11 @@ export const clsId=q=>q==='high'
 
 export const ANALYZER_MODELS={
   detector:'https://huggingface.co/unileon-robotics/YOLO26-ONNX/resolve/main/yolo26n.onnx',
-  description:'HuggingFaceTB/SmolVLM-256M-Instruct',
   mobileclip:'Xenova/mobileclip_s0'
 }
 
 export const ANALYZER_IDS={
-  detector:'analyzer:yolo26n',
-  description:'analyzer:smolvlm'
+  detector:'analyzer:yolo26n'
 }
 
 export const MOBILECLIP_ID='analyzer:mobileclip'
@@ -115,7 +113,6 @@ export const YOLO_CACHE='lens-analyzer'
 
 export const LAB_MODELS={
   yolo:ANALYZER_IDS.detector,
-  smolvlm:ANALYZER_IDS.description,
   mobileclip:MOBILECLIP_ID
 }
 
@@ -239,17 +236,9 @@ export async function inventory(){
   disk['ocr:spa+eng']=disk['ocr:spa']&&disk['ocr:eng']
 
   const detectorUrl=ANALYZER_MODELS.detector
-  const descriptionId=ANALYZER_MODELS.description
   const mobileclipId=ANALYZER_MODELS.mobileclip
 
-  // YOLO: se comprueba la caché persistente propia.
   disk[ANALYZER_IDS.detector]=yolo.includes(detectorUrl)
-
-  // Transformers: detección aproximada de recursos descargados.
-  disk[ANALYZER_IDS.description]=hf.some(u=>
-    u.includes(descriptionId.replace('/','%2F'))||
-    u.includes(descriptionId)
-  )
 
   disk[MOBILECLIP_ID]=hf.some(u=>
     u.includes('mobileclip_s0')||
@@ -271,12 +260,8 @@ export async function inventory(){
     )
   }
 
-  // YOLO requiere su archivo y el motor ONNX Runtime local.
   offline[ANALYZER_IDS.detector]=
     disk[ANALYZER_IDS.detector]&&has('ort-wasm')
-
-  // No se confirma disponibilidad offline de SmolVLM ni MobileCLIP
-  // mediante una coincidencia parcial de archivos.
 
   return {disk,offline}
 }
@@ -304,7 +289,6 @@ export async function wipeData(){
         ['fast','high'].some(q=>r.url.includes(clsId(q)+'/'))||
         Object.values(TRANSLATION_MODELS).some(m=>r.url.includes(m+'/'))||
         r.url.includes('yolo26n.onnx')||
-        r.url.includes('SmolVLM-256M-Instruct')||
         r.url.includes('mobileclip_s0')||
         r.url.includes('mobileclip%5Fs0')
       ){
