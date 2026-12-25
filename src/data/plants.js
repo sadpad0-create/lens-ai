@@ -123,10 +123,11 @@ const ITEMS = [
   ['a bromeliad', 'Bromelia'],
   ['an agave plant', 'Agave'],
 
-  // 214 PLANTAS NUEVAS
+  // FLORA EMBLEMÁTICA DEL PERÚ
   ['a puya raimondii plant', 'Puya de Raimondi'],
   ['a peruvian amaryllis flower', 'Amarilis'],
   ['a peruvian amancaes flower', 'Amancaes'],
+  ['a cantuta flower', 'Cantuta'],
   ['a cinchona tree', 'Árbol de la quina'],
   ['a peruvian pepper tree', 'Molle'],
   ['a queñua tree', 'Queñua'],
@@ -135,6 +136,21 @@ const ITEMS = [
   ['an alder tree', 'Aliso'],
   ['a quishuar tree', 'Quishuar'],
   ['a chachacomo tree', 'Chachacomo'],
+  ['a palo verde tree', 'Palo verde'],
+  ['a huaranguay tree', 'Huaranguay'],
+  ['a molle serrano tree', 'Molle serrano'],
+  ['a wild algarrobo tree', 'Algarrobo'],
+  ['a palo santo tree', 'Palo santo'],
+  ['a ceibo tree', 'Ceibo'],
+  ['a wamanpinta plant', 'Wamanpinta'],
+  ['a peruvian verbena plant', 'Verbena'],
+  ['a peruvian alstroemeria flower', 'Astromelia peruana'],
+  ['a chilca shrub', 'Chilca'],
+  ['a retama shrub', 'Retama'],
+  ['a totora reed', 'Totora'],
+  ['an ichu grass plant', 'Ichu'],
+
+  // FRUTALES Y CULTIVOS PERUANOS
   ['an aguaje palm', 'Aguaje'],
   ['a camu camu plant', 'Camu camu'],
   ['a brazil nut tree', 'Castaña amazónica'],
@@ -157,7 +173,6 @@ const ITEMS = [
   ['a lucuma tree', 'Lúcuma'],
   ['a cherimoya tree', 'Chirimoya'],
   ['a pacay tree', 'Pacay'],
-  ['a lúcumo tree', 'Lúcumo'],
   ['a pepino dulce plant', 'Pepino dulce'],
   ['a goldenberry plant', 'Aguaymanto'],
   ['a tumbo vine', 'Tumbo'],
@@ -174,19 +189,8 @@ const ITEMS = [
   ['a Peruvian black mint plant', 'Chincho'],
   ['a cedron plant', 'Cedrón'],
   ['a Peruvian elder tree', 'Sauco peruano'],
-  ['a chilca shrub', 'Chilca'],
-  ['a retama shrub', 'Retama'],
-  ['an achira plant', 'Achira'],
-  ['a totora reed', 'Totora'],
-  ['an ichu grass plant', 'Ichu'],
-  ['a tara shrub', 'Tara serrana'],
-  ['a huaranguay tree', 'Huaranguay'],
-  ['a molle serrano tree', 'Molle serrano'],
   ['a chonta palm', 'Chonta'],
   ['a wild cherimoya tree', 'Chirimoya silvestre'],
-  ['a algarrobo tree', 'Algarrobo'],
-  ['a palo santo tree', 'Palo santo'],
-  ['a ceibo tree', 'Ceibo'],
   ['a lupuna tree', 'Lupuna'],
   ['a rubber tree', 'Shiringa'],
   ['a tornillo tree', 'Tornillo'],
@@ -199,26 +203,40 @@ const ITEMS = [
   ['a ungurahui palm', 'Ungurahui'],
   ['a yarina palm', 'Yarina'],
   ['a chambira palm', 'Chambira'],
-  ['a wild aguaymanto shrub', 'Aguaymanto silvestre'],
-  ['a camu camu tree', 'Camu camu amazónico'],
   ['a guayusa plant', 'Guayusa'],
   ['a croton lechleri tree', 'Croton lechleri'],
   ['an ayahuasca vine', 'Ayahuasca'],
   ['a chacruna plant', 'Chacruna'],
   ['a copaiba tree', 'Copaiba'],
   ['an andiroba tree', 'Andiroba'],
-  ['a copaiba officinalis tree', 'Copaiba amazónica'],
   ['a matico plant', 'Matico'],
   ['a hercampuri plant', 'Hercampuri'],
   ['a chanca piedra plant', 'Chancapiedra'],
   ['a pasuchaca plant', 'Pasuchaca'],
   ['a flor de arena plant', 'Flor de arena'],
+
+  // CULTIVOS Y PLANTAS ADICIONALES
+  ['a sugarcane plant', 'Caña de azúcar'],
+  ['a quinoa plant', 'Quinua'],
+  ['a fava bean plant', 'Haba'],
+  ['a cassava plant', 'Yuca'],
+  ['a squash plant', 'Zapallo'],
+  ['a horsetail plant', 'Cola de caballo'],
+  ['a dandelion plant', 'Diente de león'],
+  ['a quince tree', 'Membrillo'],
+  ['a sapote tree', 'Zapote'],
+  ['a borgona grapevine', 'Uva borgoña'],
+  ['a quebranta grapevine', 'Uva quebranta'],
+  ['a cherimoya tree from Cascas', 'Chirimoya de Cascas'],
+  ['a lucuma tree from Cascas', 'Lúcuma de Cascas'],
+  ['a sugar apple tree', 'Anón'],
+
+  // PLANTAS MEDICINALES Y AROMÁTICAS
   ['a valerian plant', 'Valeriana'],
   ['a malva plant', 'Malva'],
-  ['a llantén plant', 'Llantén'],
+  ['a llanten plant', 'Llantén'],
   ['a common yarrow plant', 'Milenrama'],
   ['a chamomile plant', 'Manzanilla'],
-  ['an african marigold plant', 'Tagete'],
   ['a fennel plant', 'Hinojo'],
   ['a dill plant', 'Eneldo'],
   ['a fenugreek plant', 'Fenogreco'],
@@ -233,7 +251,8 @@ const ITEMS = [
   ['a comfrey plant', 'Consuelda'],
   ['a borage plant', 'Borraja'],
   ['a tansy flower', 'Tanaceto'],
-  ['a peruvian alstroemeria flower', 'Astromelia peruana'],
+
+  // ÁRBOLES Y PLANTAS DE OTROS LUGARES
   ['a bird of paradise plant', 'Ave del paraíso'],
   ['a bougainvillea plant', 'Bugambilia'],
   ['a plumeria flower', 'Frangipani'],
@@ -249,6 +268,8 @@ const ITEMS = [
   ['a sequoia tree', 'Secuoya'],
   ['an almond tree', 'Almendro'],
   ['an olive tree', 'Olivo'],
+
+  // CACTUS Y SUCULENTAS
   ['a fig cactus', 'Higo chumbo'],
   ['a dragon fruit cactus', 'Pitahaya'],
   ['a saguaro cactus', 'Saguaro'],
@@ -261,6 +282,8 @@ const ITEMS = [
   ['a haworthia succulent', 'Haworthia'],
   ['a lithops succulent', 'Piedras vivas'],
   ["a burro's tail succulent", 'Cola de burro'],
+
+  // PLANTAS DE INTERIOR
   ['a prayer plant', 'Maranta'],
   ['a calathea plant', 'Calatea'],
   ['an anthurium flower', 'Anturio'],
@@ -283,6 +306,8 @@ const ITEMS = [
   ['a syngonium plant', 'Singonio'],
   ['a caladium plant', 'Caladio'],
   ['a coleus plant', 'Coleo'],
+
+  // FLORES ORNAMENTALES
   ['an impatiens flower', 'Alegría del hogar'],
   ['a fuchsia flower', 'Fucsia'],
   ['a snapdragon flower', 'Boca de dragón'],
@@ -294,7 +319,7 @@ const ITEMS = [
   ['a ranunculus flower', 'Ranúnculo'],
   ['a zinnia flower', 'Zinia'],
   ['a cosmos flower', 'Cosmos'],
-  ['a calendula flower', 'Caléndula africana'],
+  ['an african marigold flower', 'Tagete'],
   ['a nasturtium flower', 'Capuchina'],
   ['a sweet pea flower', 'Guisante de olor'],
   ['a morning glory vine', 'Campanilla'],
@@ -333,11 +358,16 @@ const ITEMS = [
   ["a four o'clock flower", 'Dondiego de noche'],
   ['a portulaca flower', 'Verdolaga ornamental'],
   ['a purslane plant', 'Verdolaga'],
+
+  // PLANTAS ACUÁTICAS
   ['a water hyacinth', 'Jacinto de agua'],
   ['a water lettuce plant', 'Lechuga de agua'],
   ['a duckweed plant', 'Lenteja de agua'],
   ['a cattail plant', 'Enea'],
-  ['a papyrus plant', 'Papiro']
+  ['a papyrus plant', 'Papiro'],
+
+  // PLANTAS ADICIONALES
+  ['a cannabis plant', 'Cannabis (marihuana)']
 ]
 
 export const PLANTS = ITEMS.map(([label, name]) => ({
