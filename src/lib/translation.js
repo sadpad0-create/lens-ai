@@ -1,5 +1,5 @@
 
-const TRANSLATION_MODELS = {
+export const TRANSLATION_MODELS = {
   'spa-eng': 'Xenova/opus-mt-es-en',
   'eng-spa': 'Xenova/opus-mt-en-es'
 }
