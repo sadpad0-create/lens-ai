@@ -372,6 +372,7 @@ export async function classifyImage(image,onProgress){
 // =====================================
 
 async function detectObjectsInternal(image,onProgress){
+  await preloadYOLO(onProgress)
   return detectYOLO(image,onProgress)
 }
 
