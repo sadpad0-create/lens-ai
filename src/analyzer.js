@@ -1,3 +1,4 @@
+
 import {
   AutoTokenizer,
   AutoProcessor,
@@ -40,8 +41,6 @@ let candidateEmbeddingsPromise=null
 let dogBreedEmbeddingsPromise=null
 let analyzerQueue=Promise.resolve()
 
-let mobileclipReady=false
-
 try{
   env.useBrowserCache=true
   env.backends.onnx.wasm.numThreads=1
@@ -54,7 +53,7 @@ function runExclusive(task){
 }
 
 // =====================================
-// MOBILECLIP: AI LAB
+// MOBILECLIP: CARGA AUTOMÁTICA
 // =====================================
 
 async function getClassifier(onProgress){
@@ -78,11 +77,17 @@ async function getClassifier(onProgress){
         MOBILE_MODEL,{progress_callback:onProgress}
       )
 
-      classifier={tokenizer,textModel,processor,visionModel}
+      classifier={
+        tokenizer,
+        textModel,
+        processor,
+        visionModel
+      }
 
       return classifier
     })().catch(error=>{
       classifierPromise=null
+      classifier=null
       throw error
     })
   }
@@ -90,10 +95,13 @@ async function getClassifier(onProgress){
   return classifierPromise
 }
 
-function requireMobileCLIP(){
-  if(!classifier){
-    throw new Error('MobileCLIP S0 no está preparado. Ve a AI Lab y verifica ese modelo.')
-  }
+// Ya no exige que AI Lab haya preparado el modelo.
+// Si la página se reinició, reconstruye la instancia
+// utilizando los archivos disponibles en la caché.
+async function requireMobileCLIP(onProgress){
+  const models=await getClassifier(onProgress)
+
+  return models
 }
 
 // =====================================
@@ -212,10 +220,8 @@ async function getDogBreedEmbeddings(models){
   return dogBreedEmbeddingsPromise
 }
 
-async function identifyDogBreed(image){
-  requireMobileCLIP()
-
-  const models=classifier
+async function identifyDogBreed(image,onProgress){
+  const models=await requireMobileCLIP(onProgress)
   const embeddings=await getDogBreedEmbeddings(models)
 
   const input=await RawImage.read(image)
@@ -250,9 +256,7 @@ async function identifyDogBreed(image){
 export async function identifyImage(image,onProgress){
   if(!image)throw new Error('No se recibió una fotografía.')
 
-  requireMobileCLIP()
-
-  const models=classifier
+  const models=await requireMobileCLIP(onProgress)
 
   onProgress?.({status:'generating'})
 
@@ -487,7 +491,6 @@ function visionDescription(detections,result){
   const name=result?.name||'elemento'
   const category=result?.category
 
-  // PLANTAS
   if(category==='Planta'){
     const knowledge=getPlantKnowledge(name)
 
@@ -498,7 +501,6 @@ function visionDescription(detections,result){
     return `En la fotografía se observa una planta identificada como ${name.toLowerCase()}. La identificación visual puede requerir confirmación.`
   }
 
-  // ANIMALES
   if(category==='Animal'){
     const knowledge=getAnimalKnowledge(name)
 
@@ -509,7 +511,6 @@ function visionDescription(detections,result){
     return `En la fotografía se observa un animal identificado como ${name.toLowerCase()}. La identificación se basa en el análisis visual y puede requerir confirmación.`
   }
 
-  // INSECTOS
   if(category==='Insecto'){
     const knowledge=getInsectKnowledge(name)
 
@@ -520,7 +521,6 @@ function visionDescription(detections,result){
     return `En la fotografía se observa un insecto identificado como ${name.toLowerCase()}. La identificación puede requerir confirmación.`
   }
 
-  // OBJETOS
   if(category==='Objeto'){
     const description=OBJECT_DESCRIPTIONS[name]
 
@@ -529,7 +529,6 @@ function visionDescription(detections,result){
       :`En la fotografía se observa ${getSpanishArticle(name)} ${name.toLowerCase()}. El sistema reconoce el objeto visualmente, pero no confirma su marca, modelo ni material.`
   }
 
-  // DESCRIPCIÓN GENERAL
   if(!detections.length){
     return `En la fotografía se identifica posiblemente ${name.toLowerCase()}. No se detectaron suficientes elementos adicionales.`
   }
@@ -552,7 +551,7 @@ function visionDescription(detections,result){
 export async function analyzeVisionImage(image,onProgress){
   if(!image)throw new Error('No se recibió una fotografía.')
 
-  requireMobileCLIP()
+  await requireMobileCLIP(onProgress)
   requireYOLO()
 
   const result=await identifyImage(image,onProgress)
@@ -561,7 +560,7 @@ export async function analyzeVisionImage(image,onProgress){
 
   if(result.category==='Animal'&&result.name==='Perro'){
     try{
-      dogBreed=await identifyDogBreed(image)
+      dogBreed=await identifyDogBreed(image,onProgress)
     }catch(error){
       console.warn('No se pudo estimar la raza:',error)
     }
@@ -679,13 +678,10 @@ export async function preloadAnalyzerModel(id,onProgress){
 
         await getCandidateEmbeddings(models)
 
-        mobileclipReady=true
-
         report({status:'ready',progress:100})
 
         return true
       }catch(error){
-        mobileclipReady=false
         throw error
       }
     }
@@ -709,6 +705,5 @@ export async function closeYoloAnalyzer(){
 // =====================================
 
 export async function closeAnalyzer(){
-  // No libera modelos compartidos.
   return true
 }
