@@ -1,4 +1,3 @@
-
 const ITEMS = [
   ['a butterfly', 'Mariposa'],
   ['a honey bee', 'Abeja'],
@@ -75,9 +74,9 @@ const ITEMS = [
   ['a mosquito hawk', 'Mosquito grulla'],
   ['a silverfish', 'Pececillo de plata'],
   ['a booklouse', 'Piojo de los libros'],
-  ['a earwig', 'Tijereta'],
+  ['an earwig', 'Tijereta'],
   ['a dobsonfly', 'Mosca dobson'],
-  ['a antlion', 'Hormiga león'],
+  ['an antlion', 'Hormiga león'],
   ['a flea beetle', 'Escarabajo pulga'],
   ['a Colorado potato beetle', 'Escarabajo de la papa'],
   ['a Japanese beetle', 'Escarabajo japonés'],
