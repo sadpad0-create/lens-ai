@@ -1,6 +1,6 @@
 
 const ITEMS = [
-  ['a domestic dog', 'Perro'],
+  ['a photograph of a domestic pet dog, such as a German Shepherd, living with humans', 'Perro'],
   ['a domestic cat', 'Gato'],
   ['a horse', 'Caballo'],
   ['a cow', 'Vaca'],
@@ -34,7 +34,7 @@ const ITEMS = [
   ['a jaguar', 'Jaguar'],
   ['a cheetah', 'Guepardo'],
   ['a puma', 'Puma'],
-  ['a wolf', 'Lobo'],
+  ['a photograph of a wild gray wolf in its natural habitat, a wild canine, not a domestic dog', 'Lobo'],
   ['a fox', 'Zorro'],
   ['a coyote', 'Coyote'],
   ['a bear', 'Oso'],
