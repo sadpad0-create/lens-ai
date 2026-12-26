@@ -1,4 +1,3 @@
-
 import {
   AutoTokenizer,
   AutoProcessor,
@@ -55,6 +54,10 @@ function runExclusive(task){
   const execution=analyzerQueue.then(task,task)
   analyzerQueue=execution.catch(()=>{})
   return execution
+}
+
+function yieldToBrowser(){
+  return new Promise(resolve=>setTimeout(resolve,0))
 }
 
 // =====================================
@@ -128,7 +131,7 @@ const CANDIDATE_MAP=new Map(
 )
 
 // =====================================
-// DICCIONARIO PERSISTENTE POR LOTES
+// EMBEDDINGS INCREMENTALES
 // =====================================
 
 async function getCandidateEmbeddings(models,onProgress){
@@ -137,19 +140,19 @@ async function getCandidateEmbeddings(models,onProgress){
       'mobileclip:candidates:v1',
       MOBILE_MODEL,
       CANDIDATES.map(item=>item.label),
-      async()=>{
-        const batchSize=32
+      async(missingLabels)=>{
+        const batchSize=8
         const vectors=[]
 
         console.log(
-          `[LENS] Generando embeddings: ${CANDIDATES.length} candidatos`
+          `[LENS] Generando ${missingLabels.length} embeddings nuevos`
         )
 
-        for(let i=0;i<CANDIDATES.length;i+=batchSize){
-          const batch=CANDIDATES.slice(i,i+batchSize)
+        for(let i=0;i<missingLabels.length;i+=batchSize){
+          const batch=missingLabels.slice(i,i+batchSize)
 
           const inputs=models.tokenizer(
-            batch.map(item=>item.label),
+            batch,
             {padding:'max_length',truncation:true}
           )
 
@@ -160,16 +163,18 @@ async function getCandidateEmbeddings(models,onProgress){
           )
 
           const progress=Math.round(
-            Math.min(i+batchSize,CANDIDATES.length)/
-            CANDIDATES.length*100
+            Math.min(i+batchSize,missingLabels.length)/
+            missingLabels.length*100
           )
 
-          console.log(`[LENS] Embeddings: ${progress}%`)
+          console.log(`[LENS] Embeddings nuevos: ${progress}%`)
 
           onProgress?.({
             status:'generating',
             progress
           })
+
+          await yieldToBrowser()
         }
 
         return vectors
@@ -246,15 +251,28 @@ async function getDogBreedEmbeddings(models){
       'mobileclip:dog-breeds:v1',
       MOBILE_MODEL,
       DOG_BREEDS.map(item=>item.label),
-      async()=>{
-        const inputs=models.tokenizer(
-          DOG_BREEDS.map(item=>item.label),
-          {padding:'max_length',truncation:true}
-        )
+      async(missingLabels)=>{
+        const vectors=[]
+        const batchSize=8
 
-        const output=await models.textModel(inputs)
+        for(let i=0;i<missingLabels.length;i+=batchSize){
+          const batch=missingLabels.slice(i,i+batchSize)
 
-        return output.text_embeds.normalize().tolist()
+          const inputs=models.tokenizer(
+            batch,
+            {padding:'max_length',truncation:true}
+          )
+
+          const output=await models.textModel(inputs)
+
+          vectors.push(
+            ...output.text_embeds.normalize().tolist()
+          )
+
+          await yieldToBrowser()
+        }
+
+        return vectors
       }
     ).catch(error=>{
       dogBreedEmbeddingsPromise=null
