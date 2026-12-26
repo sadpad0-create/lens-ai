@@ -12,7 +12,6 @@ import {
 
 import {
   preloadYOLO,
-  requireYOLO,
   detectYOLO,
   closeYOLO
 } from './yolo.js'
@@ -32,6 +31,8 @@ import {
   CANDIDATE_FUNCTIONS
 } from './knowledge/objects.js'
 
+import {getOrCreateEmbeddings} from './knowledge/embeddings.js'
+
 const MOBILE_MODEL='Xenova/mobileclip_s0'
 const UNKNOWN='No reconocido(a)'
 
@@ -45,6 +46,10 @@ try{
   env.useBrowserCache=true
   env.backends.onnx.wasm.numThreads=1
 }catch{}
+
+// =====================================
+// COLA DE OPERACIONES
+// =====================================
 
 function runExclusive(task){
   const execution=analyzerQueue.then(task,task)
@@ -62,19 +67,23 @@ async function getClassifier(onProgress){
   if(!classifierPromise){
     classifierPromise=(async()=>{
       const tokenizer=await AutoTokenizer.from_pretrained(
-        MOBILE_MODEL,{progress_callback:onProgress}
+        MOBILE_MODEL,
+        {progress_callback:onProgress}
       )
 
       const textModel=await CLIPTextModelWithProjection.from_pretrained(
-        MOBILE_MODEL,{progress_callback:onProgress}
+        MOBILE_MODEL,
+        {progress_callback:onProgress}
       )
 
       const processor=await AutoProcessor.from_pretrained(
-        MOBILE_MODEL,{progress_callback:onProgress}
+        MOBILE_MODEL,
+        {progress_callback:onProgress}
       )
 
       const visionModel=await CLIPVisionModelWithProjection.from_pretrained(
-        MOBILE_MODEL,{progress_callback:onProgress}
+        MOBILE_MODEL,
+        {progress_callback:onProgress}
       )
 
       classifier={
@@ -95,17 +104,12 @@ async function getClassifier(onProgress){
   return classifierPromise
 }
 
-// Ya no exige que AI Lab haya preparado el modelo.
-// Si la página se reinició, reconstruye la instancia
-// utilizando los archivos disponibles en la caché.
 async function requireMobileCLIP(onProgress){
-  const models=await getClassifier(onProgress)
-
-  return models
+  return getClassifier(onProgress)
 }
 
 // =====================================
-// CANDIDATOS IMPORTADOS DESDE src/data
+// CANDIDATOS
 // =====================================
 
 const CANDIDATES=[
@@ -120,21 +124,26 @@ const CANDIDATE_MAP=new Map(
 )
 
 // =====================================
-// EMBEDDINGS
+// DICCIONARIO PERSISTENTE
 // =====================================
 
 async function getCandidateEmbeddings(models){
   if(!candidateEmbeddingsPromise){
-    candidateEmbeddingsPromise=(async()=>{
-      const inputs=models.tokenizer(
-        CANDIDATES.map(item=>item.label),
-        {padding:'max_length',truncation:true}
-      )
+    candidateEmbeddingsPromise=getOrCreateEmbeddings(
+      'mobileclip:candidates:v1',
+      MOBILE_MODEL,
+      CANDIDATES.map(item=>item.label),
+      async()=>{
+        const inputs=models.tokenizer(
+          CANDIDATES.map(item=>item.label),
+          {padding:'max_length',truncation:true}
+        )
 
-      const output=await models.textModel(inputs)
+        const output=await models.textModel(inputs)
 
-      return output.text_embeds.normalize().tolist()
-    })().catch(error=>{
+        return output.text_embeds.normalize().tolist()
+      }
+    ).catch(error=>{
       candidateEmbeddingsPromise=null
       throw error
     })
@@ -202,16 +211,21 @@ const DOG_BREEDS=[
 
 async function getDogBreedEmbeddings(models){
   if(!dogBreedEmbeddingsPromise){
-    dogBreedEmbeddingsPromise=(async()=>{
-      const inputs=models.tokenizer(
-        DOG_BREEDS.map(item=>item.label),
-        {padding:'max_length',truncation:true}
-      )
+    dogBreedEmbeddingsPromise=getOrCreateEmbeddings(
+      'mobileclip:dog-breeds:v1',
+      MOBILE_MODEL,
+      DOG_BREEDS.map(item=>item.label),
+      async()=>{
+        const inputs=models.tokenizer(
+          DOG_BREEDS.map(item=>item.label),
+          {padding:'max_length',truncation:true}
+        )
 
-      const output=await models.textModel(inputs)
+        const output=await models.textModel(inputs)
 
-      return output.text_embeds.normalize().tolist()
-    })().catch(error=>{
+        return output.text_embeds.normalize().tolist()
+      }
+    ).catch(error=>{
       dogBreedEmbeddingsPromise=null
       throw error
     })
@@ -254,7 +268,9 @@ async function identifyDogBreed(image,onProgress){
 // =====================================
 
 export async function identifyImage(image,onProgress){
-  if(!image)throw new Error('No se recibió una fotografía.')
+  if(!image){
+    throw new Error('No se recibió una fotografía.')
+  }
 
   const models=await requireMobileCLIP(onProgress)
 
@@ -356,13 +372,14 @@ export async function classifyImage(image,onProgress){
 // =====================================
 
 async function detectObjectsInternal(image,onProgress){
-  requireYOLO()
   return detectYOLO(image,onProgress)
 }
 
 export async function detectObjects(image,onProgress){
   return runExclusive(async()=>{
-    if(!image)throw new Error('No se recibió una imagen.')
+    if(!image){
+      throw new Error('No se recibió una imagen.')
+    }
 
     const boxes=await detectObjectsInternal(image,onProgress)
 
@@ -409,7 +426,10 @@ const SPANISH_LABELS={
 }
 
 function translateDetectedName(name){
-  const key=String(name||'Objeto').toLowerCase().trim().replaceAll(' ','_')
+  const key=String(name||'Objeto')
+    .toLowerCase()
+    .trim()
+    .replaceAll(' ','_')
 
   return SPANISH_LABELS[key]||String(name||'objeto')
 }
@@ -549,10 +569,11 @@ function visionDescription(detections,result){
 // =====================================
 
 export async function analyzeVisionImage(image,onProgress){
-  if(!image)throw new Error('No se recibió una fotografía.')
+  if(!image){
+    throw new Error('No se recibió una fotografía.')
+  }
 
   await requireMobileCLIP(onProgress)
-  requireYOLO()
 
   const result=await identifyImage(image,onProgress)
 
@@ -673,17 +694,16 @@ export async function preloadAnalyzerModel(id,onProgress){
     if(id==='analyzer:mobileclip'){
       report({status:'loading'})
 
-      try{
-        const models=await getClassifier(report)
+      const models=await getClassifier(report)
 
-        await getCandidateEmbeddings(models)
+      await getCandidateEmbeddings(models)
 
-        report({status:'ready',progress:100})
+      report({
+        status:'ready',
+        progress:100
+      })
 
-        return true
-      }catch(error){
-        throw error
-      }
+      return true
     }
 
     throw new Error('Modelo de Analyzer desconocido: '+id)
