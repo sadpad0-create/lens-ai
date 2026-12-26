@@ -85,29 +85,57 @@ export async function getOrCreateEmbeddings(
 ){
   const cached=await readEmbeddings(id)
 
+  const stored=new Map()
+
   if(
     cached&&
     cached.model===model&&
-    cached.version===2&&
+    (cached.version===1||cached.version===2)&&
     Array.isArray(cached.labels)&&
-    Array.isArray(cached.vectors)&&
-    cached.labels.length===labels.length&&
-    cached.labels.every((label,index)=>label===labels[index])&&
-    cached.vectors.length===labels.length
+    Array.isArray(cached.vectors)
   ){
-    return cached.vectors
+    for(let i=0;i<cached.labels.length;i++){
+      const label=cached.labels[i]
+      const vector=cached.vectors[i]
+
+      if(
+        typeof label==='string'&&
+        Array.isArray(vector)&&
+        vector.length>0&&
+        vector.every(Number.isFinite)
+      ){
+        stored.set(label,vector)
+      }
+    }
   }
 
-  const vectors=await generate()
+  const missing=labels.filter(label=>!stored.has(label))
 
-  if(
-    !Array.isArray(vectors)||
-    vectors.length!==labels.length
-  ){
-    throw new Error('Los embeddings generados no son válidos.')
+  if(missing.length){
+    const generated=await generate(missing)
+
+    if(
+      !Array.isArray(generated)||
+      generated.length!==missing.length||
+      generated.some(vector=>
+        !Array.isArray(vector)||
+        !vector.length||
+        !vector.every(Number.isFinite)
+      )
+    ){
+      throw new Error('Los embeddings generados no son válidos.')
+    }
+
+    missing.forEach((label,index)=>{
+      stored.set(label,generated[index])
+    })
+
+    const vectors=labels.map(label=>stored.get(label))
+
+    await saveEmbeddings(id,model,labels,vectors)
+
+    return vectors
   }
 
-  await saveEmbeddings(id,model,labels,vectors)
-
-  return vectors
+  return labels.map(label=>stored.get(label))
 }
