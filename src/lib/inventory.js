@@ -1,5 +1,7 @@
+
 import {db} from './database'
 import {status,setStatus} from './status'
+import {TRANSLATION_MODELS} from './translation'
 
 import {
   MP,
@@ -11,11 +13,6 @@ import {
 } from './models'
 
 const LANGS=['spa','eng','por','fra']
-
-const TRANSLATION_MODELS={
-  'spa-eng':'Xenova/opus-mt-es-en',
-  'eng-spa':'Xenova/opus-mt-en-es'
-}
 
 const keys=async n=>window.caches&&await caches.has(n)
   ?(await(await caches.open(n)).keys()).map(r=>r.url)
