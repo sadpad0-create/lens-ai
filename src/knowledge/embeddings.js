@@ -14,12 +14,25 @@ function openDB(){
     request.onupgradeneeded=()=>{
       const db=request.result
 
-      if(!db.objectStoreNames.contains(STORE_NAME)){
-        db.createObjectStore(STORE_NAME,{keyPath:'id'})
+      if(!db.objectStoreNames.contains('h')){
+        db.createObjectStore('h',{keyPath:'id'})
+      }
+
+      if(!db.objectStoreNames.contains('embeddings')){
+        db.createObjectStore('embeddings',{keyPath:'id'})
       }
     }
 
-    request.onsuccess=()=>resolve(request.result)
+    request.onsuccess=()=>{
+      const db=request.result
+
+      db.onversionchange=()=>{
+        db.close()
+        dbPromise=null
+      }
+
+      resolve(db)
+    }
 
     request.onerror=()=>{
       dbPromise=null
@@ -41,7 +54,9 @@ async function readEmbeddings(id){
       resolve(request.result||null)
     }
 
-    request.onerror=()=>reject(request.error)
+    request.onerror=()=>{
+      reject(request.error)
+    }
   })
 }
 
@@ -62,7 +77,9 @@ async function saveEmbeddings(id,model,labels,vectors){
 
     transaction.oncomplete=()=>resolve(vectors)
     transaction.onerror=()=>reject(transaction.error)
-    transaction.onabort=()=>reject(transaction.error)
+    transaction.onabort=()=>reject(
+      transaction.error||new Error('Transaction aborted')
+    )
   })
 }
 
