@@ -10,11 +10,17 @@ const open=()=>{
   if(dbPromise)return dbPromise
 
   dbPromise=new Promise((ok,no)=>{
-    const r=indexedDB.open('lens-ai',1)
+    const r=indexedDB.open('lens-ai',2)
 
     r.onupgradeneeded=()=>{
-      if(!r.result.objectStoreNames.contains('h')){
-        r.result.createObjectStore('h',{keyPath:'id'})
+      const d=r.result
+
+      if(!d.objectStoreNames.contains('h')){
+        d.createObjectStore('h',{keyPath:'id'})
+      }
+
+      if(!d.objectStoreNames.contains('embeddings')){
+        d.createObjectStore('embeddings',{keyPath:'id'})
       }
     }
 
@@ -83,8 +89,6 @@ export function thumb(src){
   return new Promise(ok=>c.toBlob(ok,'image/jpeg',.7))
 }
 
-/* MEDIAPIPE — ORIGINAL */
-
 const WASM='https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm'
 const M='https://storage.googleapis.com/mediapipe-models/'
 
@@ -96,8 +100,6 @@ export const MP={
 export const clsId=q=>q==='high'
   ?'Xenova/vit-base-patch16-224'
   :'Xenova/mobilevit-small'
-
-/* ANALYZER */
 
 export const ANALYZER_MODELS={
   detector:'https://huggingface.co/unileon-robotics/YOLO26-ONNX/resolve/main/yolo26n.onnx',
@@ -115,8 +117,6 @@ export const LAB_MODELS={
   yolo:ANALYZER_IDS.detector,
   mobileclip:MOBILECLIP_ID
 }
-
-/* ESTADOS */
 
 export const status={}
 const subs=new Set()
@@ -145,8 +145,6 @@ export const onStatus=f=>{
   subs.add(f)
   return ()=>subs.delete(f)
 }
-
-/* IDIOMAS Y TRADUCCIÓN */
 
 const LANGS=['spa','eng','por','fra']
 
@@ -201,8 +199,6 @@ function idb(mode,fn){
   })
 }
 
-/* INVENTARIO */
-
 export async function inventory(){
   const [mp,a,b,cdn,tess,yolo]=await Promise.all([
     keys('lens-models'),
@@ -235,15 +231,11 @@ export async function inventory(){
 
   disk['ocr:spa+eng']=disk['ocr:spa']&&disk['ocr:eng']
 
-  const detectorUrl=ANALYZER_MODELS.detector
-  const mobileclipId=ANALYZER_MODELS.mobileclip
-
-  disk[ANALYZER_IDS.detector]=yolo.includes(detectorUrl)
+  disk[ANALYZER_IDS.detector]=yolo.includes(ANALYZER_MODELS.detector)
 
   disk[MOBILECLIP_ID]=hf.some(u=>
     u.includes('mobileclip_s0')||
-    u.includes('mobileclip%5Fs0')||
-    u.includes(mobileclipId.replace('/','%2F'))
+    u.includes('mobileclip%5Fs0')
   )
 
   const offline={}
@@ -265,8 +257,6 @@ export async function inventory(){
 
   return {disk,offline}
 }
-
-/* BORRADO DE DATOS */
 
 export async function wipeData(){
   await db.clear()
@@ -306,8 +296,6 @@ export async function wipeData(){
   }
 }
 
-/* DESCARGA DE MODELOS MEDIAPIPE */
-
 async function modelBytes(url){
   const c=window.caches&&await caches.open('lens-models')
   let r=c&&await c.match(url)
@@ -322,8 +310,6 @@ async function modelBytes(url){
 
   return new Uint8Array(await r.arrayBuffer())
 }
-
-/* TASK MEDIAPIPE — ORIGINAL */
 
 export async function loadTask(kind,runningMode='VIDEO'){
   setStatus(kind,{phase:'loading',error:false})
@@ -382,8 +368,6 @@ export async function loadTask(kind,runningMode='VIDEO'){
     throw e
   }
 }
-
-/* CLASIFICADOR ORIGINAL */
 
 export async function loadClassifier(quality,onProgress){
   const id='classifier:'+quality
@@ -466,8 +450,6 @@ export async function loadClassifier(quality,onProgress){
     throw e
   }
 }
-
-/* OCR — LIMPIEZA Y SELECCIÓN */
 
 function countOcrEmoji(value){
   return (String(value||'').match(/\p{Extended_Pictographic}/gu)||[]).length
@@ -732,7 +714,18 @@ function extractMainText(data){
   return result.join('\n').trim()
 }
 
-/* PREPARACIÓN OCR */
+function scoreOcr(data){
+  const text=extractMainText(data)
+  const confidence=Number(data?.confidence)||0
+  const length=(text.match(/[\p{L}\p{N}]/gu)||[]).length
+  const emojis=countOcrEmoji(text)
+  const lines=text.split('\n').filter(Boolean).length
+
+  return confidence+
+    Math.min(length,180)*.08+
+    emojis*2+
+    lines*1.5
+}
 
 function loadImage(src){
   return new Promise((resolve,reject)=>{
@@ -785,21 +778,6 @@ async function prepareOcrImage(src){
   ctx.putImageData(frame,0,0)
   return canvas
 }
-
-function scoreOcr(data){
-  const text=extractMainText(data)
-  const confidence=Number(data?.confidence)||0
-  const length=(text.match(/[\p{L}\p{N}]/gu)||[]).length
-  const emojis=countOcrEmoji(text)
-  const lines=text.split('\n').filter(Boolean).length
-
-  return confidence+
-    Math.min(length,180)*.08+
-    emojis*2+
-    lines*1.5
-}
-
-/* MOTOR OCR */
 
 export async function loadOcr(lang,onPct){
   const id='ocr:'+lang
@@ -921,8 +899,6 @@ export async function loadOcr(lang,onPct){
   }
 }
 
-/* DETECCIÓN DE IDIOMA */
-
 const LANGUAGE_WORDS={
   spa:new Set((
     'el la los las de del que y en un una unos unas es por para con '+
@@ -1009,8 +985,6 @@ export function detectLanguage(text){
     confidence:Math.min(confidence,total<2?.45:confidence)
   }
 }
-
-/* TRADUCCIÓN OPTIMIZADA */
 
 let translator=null
 let translatorModel=''
@@ -1338,8 +1312,6 @@ export async function translateText(text,source,target,onProgress){
 
   return current
 }
-
-/* VERIFY */
 
 export async function verify(id){
   const c=document.createElement('canvas')
