@@ -58,7 +58,7 @@ function runExclusive(task){
 }
 
 // =====================================
-// MOBILECLIP: CARGA AUTOMÁTICA
+// MOBILECLIP
 // =====================================
 
 async function getClassifier(onProgress){
@@ -312,8 +312,6 @@ export async function identifyImage(image,onProgress){
   const alternatives=predictions.slice(1,4)
     .map(item=>CANDIDATE_MAP.get(item.label)?.name)
     .filter(Boolean).join(', ')
-
-  onProgress?.({status:'done'})
 
   const plant=identified.category==='Planta'
     ?getPlantKnowledge(identified.name)
@@ -574,9 +572,11 @@ export async function analyzeVisionImage(image,onProgress){
     throw new Error('No se recibió una fotografía.')
   }
 
-  await requireMobileCLIP(onProgress)
-
-  const result=await identifyImage(image,onProgress)
+  const result=await identifyImage(image,info=>{
+    if(info?.status==='generating'){
+      onProgress?.(info)
+    }
+  })
 
   let dogBreed=null
 
@@ -599,7 +599,7 @@ export async function analyzeVisionImage(image,onProgress){
   )
 
   if(personDetection){
-    return {
+    const personResult={
       category:'Persona',
       name:'Persona',
       scientificName:UNKNOWN,
@@ -618,6 +618,10 @@ export async function analyzeVisionImage(image,onProgress){
       confidence:Math.round(personDetection.score*100),
       description:'La fotografía muestra una persona. El sistema reconoce su presencia, pero no identifica su identidad ni determina características personales.'
     }
+
+    onProgress?.({status:'done'})
+
+    return personResult
   }
 
   const relativeScore=Number(
@@ -653,7 +657,7 @@ export async function analyzeVisionImage(image,onProgress){
     ?CANDIDATE_FUNCTIONS[result.name]||UNKNOWN
     :UNKNOWN
 
-  return {
+  const finalResult={
     ...result,
 
     ...(plant||{}),
@@ -678,6 +682,10 @@ export async function analyzeVisionImage(image,onProgress){
 
     description:visionDescription(detections,result)
   }
+
+  onProgress?.({status:'done'})
+
+  return finalResult
 }
 
 // =====================================
