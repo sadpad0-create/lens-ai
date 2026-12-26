@@ -44,7 +44,8 @@ export {
 export {
   getLanguages,
   getLanguageName,
-  getLanguageCode
+  getLanguageCode,
+  detectLanguage
 } from './language'
 
 export {
