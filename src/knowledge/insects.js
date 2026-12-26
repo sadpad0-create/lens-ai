@@ -13,6 +13,19 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis completa: huevo, larva, pupa y adulto.',
     characteristics:'Posee cuatro alas generalmente cubiertas de escamas.'
   },
+
+  'Mariposa morpho':{
+    scientificName:'Morpho spp.',
+    family:'Nymphalidae',
+    type:'Mariposa diurna',
+    order:'Lepidoptera',
+    originHabitat:'Bosques tropicales de América Central y América del Sur.',
+    diet:'Los adultos se alimentan principalmente de frutas fermentadas y savia; algunas especies también consumen néctar.',
+    behavior:'Vuela durante el día y es conocida por sus alas de intenso color azul iridiscente.',
+    lifeCycle:'Metamorfosis completa: huevo, larva, pupa y adulto.',
+    characteristics:'Mariposa de gran tamaño, reconocida por el brillo azul iridiscente de sus alas.'
+  },
+
   'Abeja':{
     scientificName:'Anthophila',
     family:'Apidae y otras familias',
@@ -24,6 +37,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis completa.',
     characteristics:'Tiene dos pares de alas y estructuras adaptadas para recolectar polen.'
   },
+
   'Hormiga':{
     scientificName:'Formicidae',
     family:'Formicidae',
@@ -35,6 +49,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis completa.',
     characteristics:'Posee antenas acodadas y cintura estrecha.'
   },
+
   'Libélula':{
     scientificName:'Anisoptera',
     family:'Varias familias',
@@ -46,6 +61,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis incompleta; ninfas acuáticas.',
     characteristics:'Tiene ojos grandes y dos pares de alas fuertes.'
   },
+
   'Mariquita':{
     scientificName:'Coccinellidae',
     family:'Coccinellidae',
@@ -57,6 +73,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis completa.',
     characteristics:'Escarabajo pequeño, generalmente redondeado y con élitros coloreados.'
   },
+
   'Saltamontes':{
     scientificName:'Caelifera',
     family:'Varias familias',
@@ -68,6 +85,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis incompleta.',
     characteristics:'Posee patas traseras adaptadas para saltar.'
   },
+
   'Mosquito':{
     scientificName:'Culicidae',
     family:'Culicidae',
@@ -79,6 +97,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis completa; huevo, larva, pupa y adulto.',
     characteristics:'Tiene un par de alas y piezas bucales especializadas.'
   },
+
   'Escarabajo':{
     scientificName:'Coleoptera',
     family:'Varias familias',
@@ -90,6 +109,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis completa.',
     characteristics:'Sus alas delanteras forman cubiertas endurecidas llamadas élitros.'
   },
+
   'Polilla':{
     scientificName:'Lepidoptera',
     family:'Varias familias',
@@ -101,6 +121,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis completa.',
     characteristics:'Tiene alas cubiertas de escamas.'
   },
+
   'Mantis':{
     scientificName:'Mantodea',
     family:'Varias familias',
@@ -112,6 +133,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis incompleta.',
     characteristics:'Posee patas delanteras raptoras y cabeza móvil.'
   },
+
   'Avispa':{
     scientificName:'Vespidae y otras familias',
     family:'Vespidae y otras familias',
@@ -123,6 +145,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis completa.',
     characteristics:'Tiene cintura estrecha y, en muchas especies, aguijón.'
   },
+
   'Grillo':{
     scientificName:'Gryllidae',
     family:'Gryllidae',
@@ -134,6 +157,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis incompleta.',
     characteristics:'Posee antenas largas y patas posteriores adaptadas para saltar.'
   },
+
   'Luciérnaga':{
     scientificName:'Lampyridae',
     family:'Lampyridae',
@@ -145,6 +169,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis completa.',
     characteristics:'Posee órganos productores de luz en muchas especies.'
   },
+
   'Termita':{
     scientificName:'Isoptera',
     family:'Varias familias',
@@ -156,6 +181,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis incompleta.',
     characteristics:'Vive en sociedades organizadas.'
   },
+
   'Pulga':{
     scientificName:'Siphonaptera',
     family:'Varias familias',
@@ -167,6 +193,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis completa.',
     characteristics:'Tiene cuerpo comprimido lateralmente y patas posteriores fuertes.'
   },
+
   'Piojo':{
     scientificName:'Phthiraptera',
     family:'Varias familias',
@@ -178,6 +205,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis incompleta.',
     characteristics:'Es pequeño, sin alas y con patas adaptadas para sujetarse.'
   },
+
   'Cucaracha':{
     scientificName:'Blattodea',
     family:'Varias familias',
@@ -189,6 +217,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis incompleta.',
     characteristics:'Tiene cuerpo aplanado y antenas largas.'
   },
+
   'Cigarra':{
     scientificName:'Cicadidae',
     family:'Cicadidae',
@@ -200,6 +229,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis incompleta.',
     characteristics:'Tiene ojos prominentes y alas membranosas.'
   },
+
   'Gorgojo':{
     scientificName:'Curculionoidea',
     family:'Curculionidae y otras familias',
@@ -211,6 +241,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis completa.',
     characteristics:'Muchos presentan rostro alargado y antenas acodadas.'
   },
+
   'Ciervo volante':{
     scientificName:'Lucanidae',
     family:'Lucanidae',
@@ -222,6 +253,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis completa.',
     characteristics:'Algunas especies tienen mandíbulas muy desarrolladas.'
   },
+
   'Escarabajo pelotero':{
     scientificName:'Scarabaeinae',
     family:'Scarabaeidae',
@@ -233,6 +265,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis completa.',
     characteristics:'Muchas especies forman bolas de estiércol.'
   },
+
   'Insecto hoja':{
     scientificName:'Phylliidae',
     family:'Phylliidae',
@@ -244,6 +277,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis incompleta.',
     characteristics:'Su cuerpo tiene apariencia de hoja.'
   },
+
   'Insecto palo':{
     scientificName:'Phasmatodea',
     family:'Varias familias',
@@ -255,6 +289,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis incompleta.',
     characteristics:'Tiene cuerpo alargado semejante a una rama.'
   },
+
   'Bicho palo':{
     scientificName:'Phasmatodea',
     family:'Varias familias',
@@ -266,6 +301,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis incompleta.',
     characteristics:'Tiene cuerpo delgado y alargado.'
   },
+
   'Mosca doméstica':{
     scientificName:'Musca domestica',
     family:'Muscidae',
@@ -277,6 +313,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis completa.',
     characteristics:'Tiene un par de alas funcionales.'
   },
+
   'Mosca de la fruta':{
     scientificName:'Drosophilidae',
     family:'Drosophilidae',
@@ -288,6 +325,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis completa.',
     characteristics:'Es una mosca pequeña.'
   },
+
   'Tábano':{
     scientificName:'Tabanidae',
     family:'Tabanidae',
@@ -299,6 +337,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis completa.',
     characteristics:'Suele tener ojos grandes y cuerpo robusto.'
   },
+
   'Chicharrita':{
     scientificName:'Cicadellidae',
     family:'Cicadellidae',
@@ -310,6 +349,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis incompleta.',
     characteristics:'Es pequeña y posee patas posteriores adaptadas para saltar.'
   },
+
   'Saltahojas':{
     scientificName:'Fulgoroidea',
     family:'Varias familias',
@@ -321,6 +361,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis incompleta.',
     characteristics:'Tiene piezas bucales perforadoras y succionadoras.'
   },
+
   'Crisopa':{
     scientificName:'Chrysopidae',
     family:'Chrysopidae',
@@ -332,6 +373,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis completa.',
     characteristics:'Tiene alas delicadas con nervaduras en forma de red.'
   },
+
   'Mosca dobson':{
     scientificName:'Corydalidae',
     family:'Corydalidae',
@@ -343,6 +385,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis completa.',
     characteristics:'Tiene alas grandes y nervadas.'
   },
+
   'Efímera':{
     scientificName:'Ephemeroptera',
     family:'Varias familias',
@@ -354,6 +397,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Desarrollo acuático con ninfa y adulto; presenta una fase subadulta llamada subimago.',
     characteristics:'Los adultos suelen tener filamentos caudales.'
   },
+
   'Mosca de las piedras':{
     scientificName:'Plecoptera',
     family:'Varias familias',
@@ -365,6 +409,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis incompleta.',
     characteristics:'Los adultos suelen mantener las alas plegadas sobre el cuerpo.'
   },
+
   'Frigánea':{
     scientificName:'Trichoptera',
     family:'Varias familias',
@@ -376,6 +421,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis completa.',
     characteristics:'Las larvas suelen vivir en el agua.'
   },
+
   'Trips':{
     scientificName:'Thysanoptera',
     family:'Varias familias',
@@ -387,6 +433,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Desarrollo con fases juveniles y etapas quiescentes.',
     characteristics:'Es muy pequeño y tiene alas estrechas en muchas especies.'
   },
+
   'Pulgón':{
     scientificName:'Aphidoidea',
     family:'Aphididae y otras familias',
@@ -398,6 +445,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Ciclo variable; muchas especies alternan reproducción sexual y asexual.',
     characteristics:'Es pequeño y posee piezas bucales succionadoras.'
   },
+
   'Zapatero de agua':{
     scientificName:'Gerridae',
     family:'Gerridae',
@@ -409,6 +457,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis incompleta.',
     characteristics:'Tiene patas largas que distribuyen su peso sobre el agua.'
   },
+
   'Chinche de agua gigante':{
     scientificName:'Belostomatidae',
     family:'Belostomatidae',
@@ -420,6 +469,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis incompleta.',
     characteristics:'Tiene cuerpo aplanado y patas adaptadas para nadar.'
   },
+
   'Tijereta':{
     scientificName:'Dermaptera',
     family:'Varias familias',
@@ -431,6 +481,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis incompleta.',
     characteristics:'Tiene cercos en forma de pinza al final del abdomen.'
   },
+
   'Pececillo de plata':{
     scientificName:'Lepisma saccharinum',
     family:'Lepismatidae',
@@ -442,6 +493,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Desarrollo gradual sin metamorfosis completa.',
     characteristics:'Tiene cuerpo alargado y tres filamentos caudales.'
   },
+
   'Piojo de los libros':{
     scientificName:'Psocodea',
     family:'Varias familias',
@@ -453,6 +505,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis incompleta.',
     characteristics:'Es pequeño y puede tener alas o carecer de ellas.'
   },
+
   'Mosca mantis':{
     scientificName:'Mantispidae',
     family:'Mantispidae',
@@ -464,6 +517,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis completa.',
     characteristics:'Combina alas de neuróptero con patas delanteras raptoras.'
   },
+
   'Hormiga león':{
     scientificName:'Myrmeleontidae',
     family:'Myrmeleontidae',
@@ -475,6 +529,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis completa.',
     characteristics:'La larva puede tener mandíbulas grandes.'
   },
+
   'Mosca de aliso':{
     scientificName:'Sialidae',
     family:'Sialidae',
@@ -486,6 +541,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis completa.',
     characteristics:'Los adultos tienen alas membranosas.'
   },
+
   'Mosca escorpión':{
     scientificName:'Mecoptera',
     family:'Varias familias',
@@ -497,6 +553,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis completa.',
     characteristics:'Algunas especies tienen una parte posterior del abdomen elevada.'
   },
+
   'Hilador':{
     scientificName:'Embioptera',
     family:'Varias familias',
@@ -508,6 +565,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis incompleta.',
     characteristics:'Tiene glándulas de seda en las patas delanteras.'
   },
+
   'Psócido':{
     scientificName:'Psocodea',
     family:'Varias familias',
@@ -519,6 +577,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis incompleta.',
     characteristics:'Es pequeño y de cuerpo blando.'
   },
+
   'Salivazo':{
     scientificName:'Cercopoidea',
     family:'Cercopidae y otras familias',
@@ -530,6 +589,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis incompleta.',
     characteristics:'Las ninfas suelen quedar cubiertas por una espuma similar a saliva.'
   },
+
   'Membrácido':{
     scientificName:'Membracidae',
     family:'Membracidae',
@@ -541,6 +601,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis incompleta.',
     characteristics:'Presenta un pronoto con formas y prolongaciones variadas.'
   },
+
   'Cochinilla':{
     scientificName:'Coccoidea',
     family:'Varias familias',
@@ -552,6 +613,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Desarrollo variable según el grupo.',
     characteristics:'Muchas hembras tienen aspecto de escama.'
   },
+
   'Mosca blanca':{
     scientificName:'Aleyrodidae',
     family:'Aleyrodidae',
@@ -563,6 +625,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Desarrollo con etapas juveniles adheridas a las hojas.',
     characteristics:'Es pequeña y suele tener alas blanquecinas.'
   },
+
   'Minador de hojas':{
     scientificName:'Varias especies',
     family:'Varias familias',
@@ -574,6 +637,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Variable según la especie.',
     characteristics:'Se reconoce por las galerías que pueden aparecer en las hojas.'
   },
+
   'Chinche de calabaza':{
     scientificName:'Anasa tristis',
     family:'Coreidae',
@@ -585,6 +649,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis incompleta.',
     characteristics:'Tiene cuerpo alargado y piezas bucales succionadoras.'
   },
+
   'Chinche apestosa':{
     scientificName:'Pentatomidae',
     family:'Pentatomidae',
@@ -596,6 +661,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis incompleta.',
     characteristics:'Muchas especies tienen cuerpo con forma de escudo.'
   },
+
   'Chinche de cama':{
     scientificName:'Cimex lectularius',
     family:'Cimicidae',
@@ -607,6 +673,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis incompleta.',
     characteristics:'Tiene cuerpo pequeño, ovalado y aplanado.'
   },
+
   'Escarabajo estafilínido':{
     scientificName:'Staphylinidae',
     family:'Staphylinidae',
@@ -618,6 +685,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis completa.',
     characteristics:'Tiene élitros cortos que dejan expuesta parte del abdomen.'
   },
+
   'Escarabajo terrestre':{
     scientificName:'Carabidae',
     family:'Carabidae',
@@ -629,6 +697,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis completa.',
     characteristics:'Tiene patas adaptadas para correr.'
   },
+
   'Escarabajo longicornio':{
     scientificName:'Cerambycidae',
     family:'Cerambycidae',
@@ -640,6 +709,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis completa.',
     characteristics:'Destaca por sus antenas largas.'
   },
+
   'Escarabajo joya':{
     scientificName:'Buprestidae',
     family:'Buprestidae',
@@ -651,6 +721,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis completa.',
     characteristics:'Puede tener brillo metálico intenso.'
   },
+
   'Escarabajo vesicante':{
     scientificName:'Meloidae',
     family:'Meloidae',
@@ -662,6 +733,7 @@ export const INSECT_KNOWLEDGE={
     lifeCycle:'Metamorfosis completa.',
     characteristics:'Pertenece a una familia de escarabajos con defensas químicas.'
   },
+
   'Escarabajo soldado':{
     scientificName:'Cantharidae',
     family:'Cantharidae',
