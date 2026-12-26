@@ -66,6 +66,8 @@ async function getClassifier(onProgress){
 
   if(!classifierPromise){
     classifierPromise=(async()=>{
+      console.log('[LENS] Cargando MobileCLIP...')
+
       const tokenizer=await AutoTokenizer.from_pretrained(
         MOBILE_MODEL,
         {progress_callback:onProgress}
@@ -92,6 +94,8 @@ async function getClassifier(onProgress){
         processor,
         visionModel
       }
+
+      console.log('[LENS] MobileCLIP preparado.')
 
       return classifier
     })().catch(error=>{
@@ -124,24 +128,51 @@ const CANDIDATE_MAP=new Map(
 )
 
 // =====================================
-// DICCIONARIO PERSISTENTE
+// DICCIONARIO PERSISTENTE POR LOTES
 // =====================================
 
-async function getCandidateEmbeddings(models){
+async function getCandidateEmbeddings(models,onProgress){
   if(!candidateEmbeddingsPromise){
     candidateEmbeddingsPromise=getOrCreateEmbeddings(
       'mobileclip:candidates:v1',
       MOBILE_MODEL,
       CANDIDATES.map(item=>item.label),
       async()=>{
-        const inputs=models.tokenizer(
-          CANDIDATES.map(item=>item.label),
-          {padding:'max_length',truncation:true}
+        const batchSize=32
+        const vectors=[]
+
+        console.log(
+          `[LENS] Generando embeddings: ${CANDIDATES.length} candidatos`
         )
 
-        const output=await models.textModel(inputs)
+        for(let i=0;i<CANDIDATES.length;i+=batchSize){
+          const batch=CANDIDATES.slice(i,i+batchSize)
 
-        return output.text_embeds.normalize().tolist()
+          const inputs=models.tokenizer(
+            batch.map(item=>item.label),
+            {padding:'max_length',truncation:true}
+          )
+
+          const output=await models.textModel(inputs)
+
+          vectors.push(
+            ...output.text_embeds.normalize().tolist()
+          )
+
+          const progress=Math.round(
+            Math.min(i+batchSize,CANDIDATES.length)/
+            CANDIDATES.length*100
+          )
+
+          console.log(`[LENS] Embeddings: ${progress}%`)
+
+          onProgress?.({
+            status:'generating',
+            progress
+          })
+        }
+
+        return vectors
       }
     ).catch(error=>{
       candidateEmbeddingsPromise=null
@@ -276,7 +307,7 @@ export async function identifyImage(image,onProgress){
 
   onProgress?.({status:'generating'})
 
-  const embeddings=await getCandidateEmbeddings(models)
+  const embeddings=await getCandidateEmbeddings(models,onProgress)
 
   const input=await RawImage.read(image)
   const processed=await models.processor(input)
@@ -454,6 +485,10 @@ function buildGeneralDescription(detections=[]){
 
   return `En la imagen se observan ${text}, formando parte de la escena capturada.`
 }
+
+// =====================================
+// DESCRIPCIÓN
+// =====================================
 
 export async function describeImage(image,onProgress,previousDetections=null){
   return runExclusive(async()=>{
@@ -705,7 +740,7 @@ export async function preloadAnalyzerModel(id,onProgress){
 
       const models=await getClassifier(report)
 
-      await getCandidateEmbeddings(models)
+      await getCandidateEmbeddings(models,report)
 
       report({
         status:'ready',
