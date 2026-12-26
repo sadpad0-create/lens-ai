@@ -1,4 +1,3 @@
-
 const DB_NAME='lens-ai'
 const STORE_NAME='embeddings'
 const DB_VERSION=2
@@ -50,13 +49,8 @@ async function readEmbeddings(id){
     const transaction=db.transaction(STORE_NAME,'readonly')
     const request=transaction.objectStore(STORE_NAME).get(id)
 
-    request.onsuccess=()=>{
-      resolve(request.result||null)
-    }
-
-    request.onerror=()=>{
-      reject(request.error)
-    }
+    request.onsuccess=()=>resolve(request.result||null)
+    request.onerror=()=>reject(request.error)
   })
 }
 
@@ -71,7 +65,7 @@ async function saveEmbeddings(id,model,labels,vectors){
       model,
       labels,
       vectors,
-      version:1,
+      version:2,
       savedAt:Date.now()
     })
 
@@ -94,7 +88,7 @@ export async function getOrCreateEmbeddings(
   if(
     cached&&
     cached.model===model&&
-    cached.version===1&&
+    cached.version===2&&
     Array.isArray(cached.labels)&&
     Array.isArray(cached.vectors)&&
     cached.labels.length===labels.length&&
